@@ -292,12 +292,14 @@ def run():
         sql("INSERT INTO sessions (session_id, created_at, patient_id) VALUES (?, '2026-01-01', 'lp')", (legacy,))
         check("alice cannot read an unowned legacy visit", alice.get(f"/visits/{legacy}").status_code == 404)
         check("alice cannot save into it", alice.save(legacy).status_code == 404)
+        conn = core.open_db()
+        core.create_doctor_user(conn, "d@example.com", PW, "Dr T", "F", "12345-P")
+        conn.close()
         c = TestClient(app)
-        r = c.post("/auth/register/doctor", json={"email": "d@example.com", "password": PW, "full_name": "Dr T",
-                                                  "father_name": "F", "pmdc_number": "12345-P"})
+        r = c.post("/auth/login", json={"email": "d@example.com", "password": PW})
         doc = Person(c, r.json()["csrf_token"], r.json()["user"]["user_id"])
-        check("pending doctor GET visit -> 403", doc.get(f"/visits/{sid}").status_code == 403)
-        check("pending doctor save -> 403", doc.save(sid).status_code == 403)
+        check("an old doctor account cannot read alice's visit -> 404", doc.get(f"/visits/{sid}").status_code == 404)
+        check("an old doctor account cannot save into alice's visit -> 404", doc.save(sid).status_code == 404)
 
     return failed == 0
 

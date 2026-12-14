@@ -2,9 +2,9 @@
 access_control.py  --  Step 3b: who may use the patient/doctor features, and
 which records and visits belong to whom.
 
-  require_end_user : a logged-in PATIENT, or a DOCTOR whose PMDC approval is
-                     valid right now (checked on every request). Everyone else
-                     (not logged in -> 401; pending/rejected doctor, admin -> 403).
+  require_end_user : any logged-in ordinary account (role 'patient', or a legacy
+                     'doctor' account). PMDC verification was dropped (Nov 2026).
+                     Not logged in -> 401; admin -> 403.
   owned_patient_id : record code -> internal id, ONLY if the caller owns it.
   session_is_owned : is this visit inside one of the caller's records?
 
@@ -20,13 +20,8 @@ from auth_api import _enforce_csrf, current_user, get_db
 
 def require_end_user(request: Request, user: dict = Depends(current_user), db=Depends(get_db)) -> dict:
     _enforce_csrf(request, user)
-    if user["role"] == "patient":
+    if user["role"] in ("patient", "doctor"):
         return user
-    if user["role"] == "doctor":
-        ok, reason = core.doctor_gate(db, user["user_id"])
-        if ok:
-            return user
-        raise HTTPException(status_code=403, detail=f"Doctor access is not active ({reason}).")
     raise HTTPException(status_code=403, detail="You do not have permission to do this.")
 
 

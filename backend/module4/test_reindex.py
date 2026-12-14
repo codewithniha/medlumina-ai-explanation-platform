@@ -164,20 +164,21 @@ def new_visit(p, code=None):
 
 
 def new_doctor(email, pmdc):
+    """An account created BEFORE PMDC checks were dropped (the sign-up route no longer exists)."""
+    conn = core.open_db()
+    try:
+        core.create_doctor_user(conn, email, PW, "Dr Test Person", "F", pmdc)
+    finally:
+        conn.close()
     c = TestClient(app)
-    r = c.post("/auth/register/doctor", json={"email": email, "password": PW, "full_name": "Dr Test Person",
-                                              "father_name": "F", "pmdc_number": pmdc})
-    assert r.status_code == 201, r.text
+    r = c.post("/auth/login", json={"email": email, "password": PW})
+    assert r.status_code == 200, r.text
     return Person(c, r.json()["csrf_token"], r.json()["user"]["user_id"])
 
 
 def approve(admin_row, doc, days=400):
-    from datetime import date, timedelta
-    conn = core.open_db()
-    try:
-        admin_ops.approve_doctor(conn, dict(admin_row), doc.user_id, core.utcnow().date() + timedelta(days=days))
-    finally:
-        conn.close()
+    """PMDC approval no longer exists; kept so the rest of this file reads the same."""
+    return None
 
 
 
@@ -378,9 +379,9 @@ def run():
         print("\n[TEST 11] Who may do it")
         pat = new_patient("pat@example.com")
         sid_p = started(pat)
-        snap = sorted(dump(sid_p))
-        r = pat.post(E(sid_p), {"base_version_no": 1, "decisions": BOTH, "note": "I am a patient"})
-        check("patient edit -> 403 and the index is untouched", r.status_code == 403 and sorted(dump(sid_p)) == snap)
+        snap = sorted(dump(sid))
+        r = pat.post(E(sid), {"base_version_no": 1, "decisions": BOTH, "note": "I do not own this visit"})
+        check("another account editing the doctor's visit -> 404 and its index is untouched", r.status_code == 404 and sorted(dump(sid)) == snap)
 
     print("\n" + "=" * 60)
     print(f"{passed}/{passed + failed} re-index tests passed.")

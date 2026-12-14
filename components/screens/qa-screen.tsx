@@ -868,7 +868,7 @@ export function QAScreen() {
           {session.patientCode && (
             <Card className="border-primary/25 bg-primary/5">
               <CardContent className="p-5">
-                <h3 className="text-sm font-bold text-foreground">Your Patient ID</h3>
+                <h3 className="text-sm font-bold text-foreground">Your ID</h3>
                 <p className="mt-1 font-mono text-lg font-semibold text-primary">
                   {session.patientCode}
                 </p>

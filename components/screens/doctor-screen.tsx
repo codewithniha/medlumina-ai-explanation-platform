@@ -63,8 +63,8 @@ function keyOf(name: string): string {
   return name.trim().toLowerCase().replace(/[\s-]+/g, '_')
 }
 
-// Doctor Dashboard. Everything shown here comes from routes that the SERVER only answers
-// for a PMDC-verified doctor. Step 6a: the doctor can confirm or remove each finding, add one
+// Review & Edit. Every route behind this screen requires a signed-in account AND checks that the
+// record belongs to it. The owner can confirm or remove each finding, add one
 // the AI missed, and write a note. Saving makes a NEW report version; the AI's stays in the history.
 export function DoctorScreen() {
   const [records, setRecords] = useState<RecordSummary[] | null>(null)
@@ -349,8 +349,8 @@ export function DoctorScreen() {
 
   const header = (
     <PageHeader
-      eyebrow="Verified doctor"
-      title="Doctor Dashboard"
+      eyebrow="Your records"
+      title="Review & Edit"
       description="Review saved analyses: X-ray, highlighted regions, findings and report. Edit the findings to save a new report version."
       showModeSwitcher={false}
     />
@@ -368,7 +368,7 @@ export function DoctorScreen() {
     const findings = Object.entries(s?.findings ?? {})
     const notShown = s?.diseases_qualified_not_shown ?? []
     const shown = new Set(s?.diseases_visualized ?? [])
-    // Will the highlighted picture be redrawn when this doctor saves? Only if every AI finding has its circles saved.
+    // Will the highlighted picture be redrawn when this is saved? Only if every AI finding has its circles saved.
     const picturesFollow = findings.length > 0 ? findings.every(([, f]) => Array.isArray(f.regions)) : s?.images_stale !== true
     return (
       <div>
@@ -420,7 +420,7 @@ export function DoctorScreen() {
                     )}
                     {s?.images_stale && (
                       <p className="text-xs text-muted-foreground">
-                        This is still the AI&apos;s original picture. It does not show the doctor&apos;s edits (this visit
+                        This is still the AI&apos;s original picture. It does not show the edits (this visit
                         has no saved circle positions).
                       </p>
                     )}
@@ -641,7 +641,7 @@ export function DoctorScreen() {
                               <p className="text-xs text-muted-foreground">
                                 Drag a circle to move it. Select it, then drag the dot on its right edge to resize.
                                 Keyboard: arrow keys move, + and - resize, Delete removes.
-                                Circles show where a finding is; they are the doctor&apos;s marks, not a lesion outline.
+                                Circles show where a finding is; they are the reviewer&apos;s marks, not a lesion outline.
                               </p>
                             </div>
                           </div>
@@ -702,7 +702,7 @@ export function DoctorScreen() {
                                 {label(name)}
                                 {(f as { doctor_status?: string }).doctor_status && (
                                   <span className="ml-2 text-xs text-muted-foreground">
-                                    ({(f as { doctor_status?: string }).doctor_status} by doctor)
+                                    ({(f as { doctor_status?: string }).doctor_status} after review)
                                   </span>
                                 )}
                               </td>
@@ -721,7 +721,7 @@ export function DoctorScreen() {
                   ))}
                   {!editing && (s?.removed_findings?.length ?? 0) > 0 && (
                     <div className="space-y-1.5 pt-1">
-                      <p className="text-xs text-muted-foreground">Removed by the reviewing doctor:</p>
+                      <p className="text-xs text-muted-foreground">Removed during review:</p>
                       <div className="flex flex-wrap gap-1.5">
                         {s?.removed_findings?.map((n) => (
                           <Badge key={n} variant="muted">{label(n)}</Badge>
@@ -753,7 +753,7 @@ export function DoctorScreen() {
                     <p className="text-sm font-medium">Report</p>
                     <Badge variant="muted">
                       Version {review.report.version_no} ·{' '}
-                      {review.report.source === 'ai' ? 'AI generated' : 'Doctor edited'}
+                      {review.report.source === 'ai' ? 'AI generated' : 'Edited'}
                     </Badge>
                   </div>
                   <p className="whitespace-pre-wrap text-sm leading-relaxed">{review.report.report_text}</p>
@@ -768,7 +768,7 @@ export function DoctorScreen() {
                       <li key={v.version_no} className="flex flex-wrap items-center gap-2">
                         <span>Version {v.version_no}</span>
                         <span className="text-muted-foreground">
-                          {v.source === 'ai' ? 'AI' : `Doctor ${v.author ?? ''}`.trim()} · {when(v.created_at)}
+                          {v.source === 'ai' ? 'AI' : `Edited ${v.author ?? ''}`.trim()} · {when(v.created_at)}
                         </span>
                         {v.is_final && <Badge>Final</Badge>}
                       </li>

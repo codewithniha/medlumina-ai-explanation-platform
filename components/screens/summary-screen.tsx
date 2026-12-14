@@ -21,11 +21,12 @@ import { useToast } from '@/components/ui/toast'
 import { useApp } from '@/lib/app-context'
 import { mapAnalysisToReport } from '@/lib/report-mapper'
 
+// Generic safety guidance only. Condition-specific advice (medicines, follow-up
+// timing) must never be hard-coded here: it would be shown for every user.
 const nextSteps = [
-  'Take your full course of antibiotics, even if you feel better.',
-  'Rest, drink plenty of fluids, and monitor your temperature.',
-  'Follow up with your doctor in 2 weeks for a recovery check.',
-  'Seek urgent care if breathing becomes difficult or fever worsens.',
+  'Review this summary with a qualified doctor before acting on it.',
+  'Keep your original report and images; they remain the source of truth.',
+  'Seek urgent medical care for sudden breathing difficulty, chest pain, or any severe symptom.',
 ]
 
 const reportDate = new Date().toLocaleDateString('en-US', {
@@ -80,10 +81,10 @@ export function SummaryScreen() {
         { label: 'Inference confidence', value: 'Not available' },
       ]
     : [
-        { label: 'Scan type', value: 'Chest X-ray (PA)' },
+        { label: 'Scan type', value: 'Chest X-ray' },
         { label: 'Confidence', value: report ? `${report.confidence}%` : 'Not available' },
         { label: 'Severity', value: report?.severity ?? 'Not available' },
-        { label: 'Medicines', value: `${session.medicines.length} items` },
+        { label: 'Findings', value: report ? `${report.findings.length}` : 'Not available' },
       ]
 
   return (
@@ -104,7 +105,7 @@ export function SummaryScreen() {
             <div>
               <BrandLogo showTagline={!isPrescription} />
               <p className="mt-3 text-lg font-bold text-foreground">
-                Patient Summary Report
+                Summary Report
               </p>
               <p className="text-xs text-muted-foreground">
                 {isPrescription
@@ -117,10 +118,12 @@ export function SummaryScreen() {
                 <span className="font-medium text-foreground">Date:</span>{' '}
                 {reportDate}
               </p>
-              <p className="mt-0.5">
-                <span className="font-medium text-foreground">Report ID:</span>{' '}
-                ML-2026-0472
-              </p>
+              {session.patientCode && (
+                <p className="mt-0.5">
+                  <span className="font-medium text-foreground">Record ID:</span>{' '}
+                  {session.patientCode}
+                </p>
+              )}
               <Badge variant="warning" className="mt-2">
                 {isPrescription
                   ? 'Inferred insight'
@@ -182,6 +185,7 @@ export function SummaryScreen() {
             </SummaryBlock>
           )}
 
+          {(isPrescription || session.medicines.length > 0) && (
           <SummaryBlock icon={Pill} title="Medicine overview">
             {session.medicines.length > 0 ? (
               <ul className="space-y-1.5">
@@ -201,6 +205,7 @@ export function SummaryScreen() {
               <p>No medicines were entered for this session.</p>
             )}
           </SummaryBlock>
+          )}
 
           <SummaryBlock icon={CalendarClock} title="Next-step guidance">
             <ul className="space-y-1.5">
@@ -225,15 +230,16 @@ export function SummaryScreen() {
       <div className="mt-6 flex flex-col gap-3 sm:flex-row print:hidden">
         <Button
           className="gap-2"
-          onClick={() =>
+          onClick={() => {
             toast({
-              title: 'Summary downloaded',
-              description: 'Your summary PDF has been saved (demo only).',
+              title: 'Choose "Save as PDF"',
+              description: 'In the print window, set the destination to Save as PDF.',
             })
-          }
+            window.print()
+          }}
         >
           <Download className="size-4" />
-          Download PDF
+          Save as PDF
         </Button>
         <Button
           variant="outline"
@@ -246,15 +252,24 @@ export function SummaryScreen() {
         <Button
           variant="outline"
           className="gap-2"
-          onClick={() =>
-            toast({
-              title: 'Share link created',
-              description: 'A secure link was copied to your clipboard (demo).',
-            })
-          }
+          onClick={async () => {
+            const lines = [
+              'MedLumina summary',
+              `Date: ${reportDate}`,
+              report ? `Findings: ${report.diagnosis}` : 'No analysis was completed.',
+              report ? report.plainSummary : '',
+              'This is not a diagnosis. Review it with a qualified doctor.',
+            ]
+            try {
+              await navigator.clipboard.writeText(lines.filter(Boolean).join('\n'))
+              toast({ title: 'Summary copied', description: 'The summary text is on your clipboard.' })
+            } catch {
+              toast({ title: 'Could not copy', description: 'Your browser blocked clipboard access.' })
+            }
+          }}
         >
           <Share2 className="size-4" />
-          Share
+          Copy summary
         </Button>
         <Button
           variant="ghost"
@@ -270,9 +285,9 @@ export function SummaryScreen() {
       </div>
 
       <p className="mt-6 rounded-xl bg-muted/60 p-4 text-center text-xs leading-relaxed text-muted-foreground print:hidden">
-        MedLumina is a Final Year Project demo. All reports, images, medicines,
-        and answers shown are fictional sample data and must not be used for
-        real medical decisions.
+        MedLumina is a Final Year Project research prototype, not a medical
+        device. Its output must not be used for real medical decisions without
+        review by a qualified doctor.
       </p>
     </div>
   )

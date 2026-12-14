@@ -1,0 +1,141 @@
+uid,check_type,question,answer,classification,confidence,answer_is_urdu_script,note,original_answer,finding_keywords_match,orig_keywords,alt_keywords
+2446,urdu_language,میری سینے کے ایکسرے کی رپورٹ کیا ظاہر کرتی ہے؟,"آپ کی سینے کی ایکسرے رپورٹ کے مطابق، آپ کی دل اور پھیپھڑے میں کچھ چیزیں نوٹ کی گئی ہیں۔ تاہم، اہم بات یہ ہے کہ آپ کے دونوں پھیپھڑے صاف ہیں اور وہ اچھی طرح پھیل رہے ہیں۔ رپورٹ میں بتایا گیا ہے کہ آپ کا آئورٹا، جو ایک بڑا رگیں بنتا ہے، تھوڑا سا خمیدہ یا 'ٹورٹوئس' ہے۔ لیکن دل اور دل کے ارد گرد کی جگہ (میڈیاسٹینم) عام نظر آتی ہے۔
+
+آپ نے سینے میں درد کی شکایت بھی کی ہے، جو آپ کی جانب سے رپورٹ کردہ علامت ہے۔
+
+کلیدی طور پر، رپورٹ میں کہا گیا ہے کہ کوئی فعال بیماری نہیں پائی گئی ہے۔
+
+کیا یہ وضاحت آپ کی رپورٹ کے بارے میں کہنے والے چیزوں کو سمجھنے میں مدد کرتی ہے؟",SESSION_GROUNDED,70.0,True,answer_is_urdu_script=False means it answered in English/other despite an Urdu question -- a real miss.,,,,
+2446,phrasing_consistency,Can you explain my X-ray results to me in simple terms?,"Okay, let's go over your X-ray results.
+
+The X-ray shows your lungs look healthy. They are clear, and they are expanding properly.
+
+The main artery leaving your heart, called the aorta, is a bit curved or twisted. However, your heart and the area around it look normal.
+
+The report also says there's no sign of active disease.
+
+You mentioned you've been having chest pain.",SESSION_GROUNDED,70.0,,finding_keywords_match=False means the two phrasings surfaced DIFFERENT findings -- read both answers manually.,"Based on the report you provided, your chest X-ray shows that your heart and lungs appear normal. The aorta, which is the main artery carrying blood from your heart, is described as tortuous, meaning it has a winding shape. However, the report states that the heart and the space around the heart (mediastinum) are otherwise normal. The report also notes that both lungs are clear and expanded, indicating no signs of active lung disease. Overall, the report suggests no active disease is present.",True,(none),(none)
+3413,urdu_language,میری سینے کے ایکسرے کی رپورٹ کیا ظاہر کرتی ہے؟,آپ کی سینے کی ایکس-رے میں کچھ اچھی چیزیں دکھائی گئی ہیں۔ آپ کا دل اور اس کے ارد گرد کا حصہ ٹھیک نظر آرہا ہے اور اس میں کوئی تبدیلی نہیں آئی ہے۔ آپ کے پھیپھڑے صحت مند دکھائی دے رہے ہیں، وہاں کوئی انفیکشن یا سوزش کی نشانیاں نہیں ہیں۔ پھیپھڑوں کے ارد گرد کوئی پانی جمع نہیں ہے، اور آپ کا پھیپھوڑا مٹیلا نہیں ہے۔,SESSION_GROUNDED,97.0,True,answer_is_urdu_script=False means it answered in English/other despite an Urdu question -- a real miss.,,,,
+3413,phrasing_consistency,Can you explain my X-ray results to me in simple terms?,"Okay, let's look at your X-ray results.
+
+Your heart shape and the area around it look the same as before. Your lungs look clear, meaning there's no sign of infection or inflammation in them. There's also no fluid buildup around your lungs, and there's no air trapped in the space around your lungs either. Overall, the X-ray shows no major problems.",SESSION_GROUNDED,70.0,,finding_keywords_match=False means the two phrasings surfaced DIFFERENT findings -- read both answers manually.,"Based on the report you provided, your chest X-ray shows that your heart and the area around it (mediastinum) look normal. Your lungs also appear clear, meaning there are no signs of infection or fluid buildup. There's no evidence of fluid around the lungs or any collapsed lung areas.
+
+The report also states you don't have any signs of acute heart or lung problems right now.",True,(none),(none)
+717,urdu_language,میری سینے کے ایکسرے کی رپورٹ کیا ظاہر کرتی ہے؟,آپ کی سینے کی ایکس رے رپورٹ کے مطابق، دل کا سائز عام ہے۔ پھیپلاں کے درمیان کی جگہ (میڈیاسٹینم) بھی عام ہے۔ پھیپلاں صاف ہیں۔,SESSION_GROUNDED,76.4,True,answer_is_urdu_script=False means it answered in English/other despite an Urdu question -- a real miss.,,,,
+717,phrasing_consistency,Can you explain my X-ray results to me in simple terms?,"Okay, let's look at your X-ray results. Your heart is the right size, and the area around your heart and major blood vessels (the mediastinum) looks normal. Your lungs are also clear, meaning there are no signs of fluid or infection visible on the X-ray.",SESSION_GROUNDED,70.0,,finding_keywords_match=False means the two phrasings surfaced DIFFERENT findings -- read both answers manually.,"Based on the report you provided, your chest X-ray shows that your heart is normal in size, your mediastinum (the space in the chest between the lungs) is unremarkable, and your lungs are clear. The report also states there is no acute disease.",True,(none),(none)
+3020,urdu_language,میری سینے کے ایکسرے کی رپورٹ کیا ظاہر کرتی ہے؟,آپ کی سینے کی ایکس-رے رپورٹ کے مطابق، آپ کا دل اور سینے کے ارد گرد کی جگہ (میڈیاسٹینم) ٹھیک نظر آرہی ہے۔ پھیپھڑوں میں کوئی دھندلا پن یا انفیکشن کی نشانیاں نہیں ہیں۔ پھیپھڑوں کے ارد گرد پانی جمع ہونے یا ہوا کی خالی جگہ میں داخل ہونے کی کوئی وجہ بھی دکھائی نہیں دی۔ سینے کی ہڈیوں کا بھی جائزہ ٹھیک نظر آرہا ہے۔,SESSION_GROUNDED,70.0,True,answer_is_urdu_script=False means it answered in English/other despite an Urdu question -- a real miss.,,,,
+3020,phrasing_consistency,Can you explain my X-ray results to me in simple terms?,"Okay, let's go over your X-ray results.
+
+The X-ray shows that your heart looks normal in size, and the space around it (the mediastinum) looks normal too.
+
+There are no signs of pneumonia or infection in the lungs.
+
+There's no sign of fluid around the lungs (pleural effusion) or a collapsed lung (pneumothorax).
+
+The bones that were visible in the X-ray look normal.
+
+So, overall, the X-ray shows no major problems.",SESSION_GROUNDED,73.0,,finding_keywords_match=False means the two phrasings surfaced DIFFERENT findings -- read both answers manually.,"Based on the report you provided, your chest X-ray shows no signs of pneumonia or other lung problems. The heart size and the spaces around it look normal, and there's no fluid or air pockets in your lungs. Your bones also look okay.
+
+The report states there are no consolidative airspace opacities, which means there's no sign of infection or inflammation in the air sacs of your lungs. It also mentions no pleural effusion or pneumothorax, which means there's no fluid buildup around the lungs or air leaking into the space around the lungs. The bones shown in the X-ray appear intact.
+
+Overall, the report indicates no acute cardiopulmonary abnormality, meaning there's no immediate problem with your heart or lungs that requires urgent attention.",True,"effusion,pneumonia,pneumothorax","effusion,pneumonia,pneumothorax"
+115,urdu_language,میری سینے کے ایکسرے کی رپورٹ کیا ظاہر کرتی ہے؟,"آپ کی سینے کی ایکس-رے رپورٹ کے مطابق، آپ کے پھیپھڑے صاف ہیں، لیکن ان میں کمیضمی پھیلاؤ (hyperinflation) دیکھا گیا ہے۔ اس کا مطلب ہے کہ آپ کے پھیپھڑے زیادہ پھیل چکے ہیں، جو عام طور پر پی ڈی (COPD) جیسی حالتوں میں نظر آتا ہے۔ آپ کے پھیپھڑوں میں پانی بھرنے (pleural effusion) یا ہوا بھرنے (pneumothorax) کا کوئی نشان نہیں ملیا ہے۔ دل اور سینے کے وسطی حصہ (mediastinum) بھی عام ہیں۔ آپ کی ہڈیوں کی ساخت بھی ٹھیک ہے۔
+
+آپ کو دائیں بازو میں درد بھی رپورٹ کیا ہے، جو شاید اس رپورٹ سے الگ مسئلہ ہو۔
+
+آپ کو پی ڈی (COPD) کا علاج کرنے کے لیے دوائیں دواؤں کی ہدایت کی گئی ہے، جن میں سے ایک ڈاکٹر کی ہدایت کردہ دوا کا نام ہے۔ اس دوا کا مقصد آپ کے پھیپھڑوں کو آرام دینا اور آپ کی سانس لینے میں آسانی پیدا کرنا ہے۔
+
+اگر آپ کو کوئی اور سوال ہے تو پوچھیں۔",SESSION_GROUNDED,97.0,True,answer_is_urdu_script=False means it answered in English/other despite an Urdu question -- a real miss.,,,,
+115,phrasing_consistency,Can you explain my X-ray results to me in simple terms?,"Based on your X-ray results, your lungs appear clear, which is good. You also have hyperinflation, meaning your lungs have expanded a bit more than usual. There's no sign of fluid around the lungs (pleural effusion) or air leaking into the space around the lungs (pneumothorax). Your heart and the space around it (mediastinum) look normal. Your bones are also normal.
+
+Regarding your COPD, the report says there's no acute pulmonary disease, meaning there's no sudden worsening of your lung condition right now.
+
+As for the right arm pain you mentioned, that's a separate issue that needs to be addressed.
+
+Do you have any other questions about these X-ray findings?",SESSION_GROUNDED,77.1,,finding_keywords_match=False means the two phrasings surfaced DIFFERENT findings -- read both answers manually.,"Based on your chest X-ray report, your lungs appear clear. There is also some hyperinflation, which means your lungs have expanded a bit more than usual. Your heart and the space around it (mediastinum) look normal. Your bones are also clear.
+
+Regarding your right arm pain, we'll need to discuss that separately.
+
+As for your COPD, the report confirms there is no acute pulmonary disease currently.",False,(none),"effusion,pneumothorax"
+1480,urdu_language,میری سینے کے ایکسرے کی رپورٹ کیا ظاہر کرتی ہے؟,"آپ کے سینے کا ایکس-رے دیکھنے کے بعد، ڈاکٹر نے بتایا کہ:
+
+ آپ کا دل ٹھنڈا ہے اور اس کا سائز اور شکل نرمال (معمولی) ہے۔
+ میان (میڈیاسٹینم) میں کوئی پھیلائو نہیں ہے۔
+ آپ کے پھیپھڑے صاف ہیں دونوں طرف۔
+ آپ کے پھیپھڑوں کے اردگرد (پلیورل سپیس) میں کوئی بڑا پانی بھرنے (پلیورل ایفلوشن) یا ہوا بھرنے (پنیوموریکس) نہیں ہے۔
+ آپ کے ایکس-رے پورے ہیں اور کوئی مسئلہ نہیں ہے۔
+ کل عام طور پر کوئی شدید دل یا پھیپھڑوں کا مسئلہ نہیں ہے۔",SESSION_GROUNDED,97.0,True,answer_is_urdu_script=False means it answered in English/other despite an Urdu question -- a real miss.,,,,
+1480,phrasing_consistency,Can you explain my X-ray results to me in simple terms?,"Okay, let's talk about your X-ray results. The report notes that the XXXX are intact. This means that on the X-ray, there are no breaks or problems seen in those structures.",SESSION_GROUNDED,70.5,,finding_keywords_match=False means the two phrasings surfaced DIFFERENT findings -- read both answers manually.,"Based on the report you provided, your chest X-ray shows normal heart size and shape, no widening in the space around your heart and major blood vessels, clear lungs on both sides, and no large fluid buildup or collapsed lung. The structures that protect your lungs and heart appear intact.
+
+There are no signs of any major problems in your chest based on this X-ray.",True,(none),(none)
+3310,urdu_language,میری سینے کے ایکسرے کی رپورٹ کیا ظاہر کرتی ہے؟,"آپ کے سینے کے ایکس-رے کی رپورٹ دیکھنے کے لیے، رپورٹ میں کچھ اہم چیزیں ہیں:
+
+1. پھیپھڑوں کے اندر: رپورٹ میں کہا گیا ہے کہ آپ کی پھیپھڑوں کے اندر کوئی ہوا کا دباؤ (pneumothorax), پھیپھڑوں کے اردگرد پانی (pleural effusion), یا انفیکشن (airspace consolidation) نہیں ملیا ہے۔ یہ اچھی خبر ہے، کیونکہ یہ Meaningful findings نہیں ہیں۔
+2. دل اور اس کے ارد گرد: آپ کا دل اور اس کے ارد گرد کی جگہ (cardiomediastinal size) نرمال (normal) ہے۔
+3. پھیپھڑوں کی نالیوں: آپ کی پھیپھڑوں میں موجود sangue کی نالیوں (pulmonary vasculature) میں بھی کوئی مسئلہ نہیں ہے۔
+4. پیٹ کی تہہ: آپ کی پیٹ کی تہہ (diaphragm) ٹھیک ہے (intact).
+5. پچھلی طرف پھیپھڑوں: رپورٹ میں کہا گیا ہے کہ پچھلی طرف (anterior) پھیپھڑوں پر کچھ cartilages (cartilage) نظر آئے ہیں، لیکن اس بارے میں مزید تفصیلات واضح نہیں ہیں۔
+
+کل عام طور پر، آپ کے سینے کا ایکس-رے نرمال (normal) ہے، جس کا مطلب ہے کہ کوئی فوری مسئلہ نہیں ہے۔ لہذا، آپ کے سینے کا ایکس-رے نرمال ہے اور کوئی بڑا مسئلہ نظر نہیں آیا ہے۔",SESSION_GROUNDED,70.0,True,answer_is_urdu_script=False means it answered in English/other despite an Urdu question -- a real miss.,,,,
+3310,phrasing_consistency,Can you explain my X-ray results to me in simple terms?,"Okay, let's go over your X-ray results.
+
+The good news is that the X-ray shows no signs of collapsed lung, fluid around the lung, or pneumonia. The heart and the space around it look normal in size, and the blood vessels in your lungs also appear normal.
+
+However, there are a couple of parts of the report that weren't clearly readable, like ""XXXX XXXX"" and ""XXXX"". We'll need to confirm those details with your doctor or pharmacist to make sure everything is clear.
+
+Overall, the main findings are that the X-ray looks normal in the areas we could see clearly.",SESSION_GROUNDED,79.0,,finding_keywords_match=False means the two phrasings surfaced DIFFERENT findings -- read both answers manually.,"Based on the report you provided, your chest X-ray shows no signs of pneumothorax, pleural effusion, or airspace consolidation. Your heart and surrounding structures appear normal in size. The blood vessels in your lungs look normal too. The report also notes that some cartilage issues are visible over the front of your lungs on the side view.
+
+The report confirms there are no immediate problems with your lungs or heart that would require urgent attention.",False,"consolidation,effusion,pneumothorax",pneumonia
+1249,urdu_language,میری سینے کے ایکسرے کی رپورٹ کیا ظاہر کرتی ہے؟,آپ کی سینے کی ایکس-رے رپورٹ کے مطابق، آپ کے پھیپھڑے صاف ہیں اور ان میں کوئی خاص بیماری کی نشانیاں نہیں ہیں۔ لیور میں چند چھوٹے، پرسکون نشانات (calcified granulomas) ہیں، جو عام طور پر خطرناک نہیں ہوتے ہیں۔ آپ کے دل اور سینے کے اندرونی حصے کی شکلیں بھی نرمال ہیں۔ آپ کی سینے کی ایکس-رے رپورٹ میں کوئی بھی واضح مسئلہ نہیں بتایا گیا ہے۔,SESSION_GROUNDED,97.0,True,answer_is_urdu_script=False means it answered in English/other despite an Urdu question -- a real miss.,,,,
+1249,phrasing_consistency,Can you explain my X-ray results to me in simple terms?,"Okay, let's go over your X-ray results.
+
+Your X-ray shows that your lungs look clear, which means there's no sign of infection or other lung problems visible on the picture.
+
+Also, there are some small, old spots in your left lung, called calcified granulomas. These are common and usually not a cause for concern.
+
+Good news is that there's no sign of a collapsed lung or a large amount of fluid around your lungs either.
+
+Your heart and the area around it also look normal.
+
+And your ribs and chest wall appear normal as well.
+
+So overall, the X-ray shows no major issues.",SESSION_GROUNDED,77.0,,finding_keywords_match=False means the two phrasings surfaced DIFFERENT findings -- read both answers manually.,"Based on your chest X-ray report, your lungs appear clear, meaning there isn't any sign of infection or inflammation visible on the image. You also have some small, old spots called calcified granulomas in your left lower lobe, which are common and usually not a cause for concern. Your heart and surrounding structures look normal. The X-ray doesn't show any signs of a collapsed lung or a large amount of fluid around your lungs.
+
+Regarding your symptoms of shortness of breath, the report confirms there's no evidence of an acute lung or heart problem that would explain it right now.",True,(none),(none)
+305,urdu_language,میری سینے کے ایکسرے کی رپورٹ کیا ظاہر کرتی ہے؟,"ٹھیک ہے، آئیے آپ کی سینے کی ایکس-رے رپورٹ کو مل کر دیکھیں۔
+
+آپ کا دل تھوڑا سا بڑا ہے، لیکن یہ ایک عام چیز ہے اور عام طور پر یہ کسی بڑے مسئلے کا نشان نہیں لگاتا ہے۔
+
+آپ کے پھیپھڑوں کے علاقوں اور آپ کے دل کے ارد گرد کی جگہ ایکس-رے پر نرمال (معمولی) نظر آتی ہے۔
+
+ایکس-رے میں پھیپھمونیائی انفیکشن (پھپھڑوں کی انفیکشن) کے کوئی نشان نہیں ملے۔
+
+لہٰذا، مجموعی طور پر، ایکس-رے میں ابھی کوئی فوری دل یا پھیپھڑوں کا کوئی بڑا مسئلہ نظر نہیں آتا ہے۔
+
+آپ نے بتایا ہے کہ آپ کو سینے میں درد رہتا ہے جو کبھی کبھار آتا جاتا ہے، اور آپ نے بتایا ہے کہ یہ درد گزشتہ سال جب آپ کو سٹنٹ لگایا گیا تھا تو سے موجود ہے۔ ہم اس پر نظر رکھیں گے۔",SESSION_GROUNDED,97.0,True,answer_is_urdu_script=False means it answered in English/other despite an Urdu question -- a real miss.,,,,
+305,phrasing_consistency,Can you explain my X-ray results to me in simple terms?,"Okay, let's break down your X-ray results.
+
+Your heart size is slightly bigger than normal, which is called cardiomegaly. The other parts of your chest, like the lungs and the space between your lungs, look normal. There's no sign of fluid around the lungs or in the chest cavity, and no signs of pneumonia.
+
+Overall, the X-ray shows no signs of acute lung or heart problems.
+
+Regarding your chest pain, you mentioned it started after you had a stent placed in your heart last year. This is something we need to keep an eye on.
+
+Do you have any other questions about these X-ray findings?",SESSION_GROUNDED,82.5,,finding_keywords_match=False means the two phrasings surfaced DIFFERENT findings -- read both answers manually.,"Based on your chest X-ray report, your heart size is mildly enlarged. Your pulmonary arteries and mediastinum are within normal limits. There is no pleural effusion or pneumothorax. There is no focal air space opacity to suggest a pneumonia. Overall, the report indicates no acute cardiopulmonary disease.",False,"effusion,opacity,pneumonia,pneumothorax","cardiomegaly,pneumonia"
+3201,urdu_language,میری سینے کے ایکسرے کی رپورٹ کیا ظاہر کرتی ہے؟,"آپ کے سینے کے ایکسرے کی رپورٹ کے مطابق:
+
+ آپ کے پھیپھڑوں کے حجم (lung volumes) تھوڑے کم ہیں، لیکن یہ عام طور پر ہوتا ہے۔
+ آپ کے پھیپھڑوں میں کوئی انفیکشن یا سوزش کی نشانیاں نہیں ہیں۔
+ آپ کا دل (heart) ٹھیک سا ہے۔
+ آپ کے سینے کے وسطی حصے (mediastinum) میں بھی کچھ نہیں ہے۔
+
+کل معاملات (overall) عام ہیں اور کوئی فعال (active) دل یا پھیپھڑوں کا کوئی مسئلہ نظر نہیں آتا۔",SESSION_GROUNDED,70.0,True,answer_is_urdu_script=False means it answered in English/other despite an Urdu question -- a real miss.,,,,
+3201,phrasing_consistency,Can you explain my X-ray results to me in simple terms?,"Okay, let's look at your X-ray results.
+
+The X-ray shows that your lung volumes are low, meaning your lungs aren't fully inflated. However, there are no specific areas of infection or inflammation visible in the lungs. The size of your heart looks normal, and the space in your chest between the lungs also appears normal.",SESSION_GROUNDED,70.0,,finding_keywords_match=False means the two phrasings surfaced DIFFERENT findings -- read both answers manually.,"Based on the report you provided, your chest X-ray shows low lung volumes. This means your lungs aren't fully expanded. The report also notes that there are no signs of infection or other active lung problems visible on the X-ray. Your heart size and the space around your heart look normal.
+
+The report also mentions hypoinflation, which is another way to say the lungs are not fully inflated. It states there's no visible active cardiopulmonary disease.
+
+Regarding your symptoms, the report mentions you reported difficulty swallowing.
+
+The X-ray itself doesn't directly explain the difficulty swallowing, but it confirms there are no obvious lung or heart issues that could be causing it. Your doctor will consider all the information, including your symptoms and the X-ray findings, to figure out the best next steps.",True,(none),(none)

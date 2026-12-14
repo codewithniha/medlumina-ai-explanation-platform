@@ -354,11 +354,14 @@ check("render without login -> 401", TestClient(app).get(f"/visits/{sid}/dicom/r
 
 # ─────────────────────────────────────────────────────────────────────────────
 print("\n[TEST 9] Doctors")
+_c = core.open_db()
+core.create_doctor_user(_c, "dd@example.com", PW, "Dr Test Person", "F", "2222-P")
+_c.close()
 dc = TestClient(app)
-rr = dc.post("/auth/register/doctor", json={"email": "dd@example.com", "password": PW, "full_name": "Dr Test Person", "father_name": "F", "pmdc_number": "2222-P"})
+rr = dc.post("/auth/login", json={"email": "dd@example.com", "password": PW})
 dh = {"X-CSRF-Token": rr.json()["csrf_token"]}
-check("pending doctor cannot convert", dc.post("/dicom/convert", files={"file": ("a.dcm", orig, "application/dicom")}, headers=dh).status_code == 403)
-check("pending doctor cannot download", dc.get(f"/visits/{sid}/dicom/original").status_code == 403)
+check("an old doctor account can convert (no PMDC rule)", dc.post("/dicom/convert", files={"file": ("a.dcm", orig, "application/dicom")}, headers=dh).status_code == 200)
+check("... but cannot download another account's original -> 404", dc.get(f"/visits/{sid}/dicom/original").status_code == 404)
 
 print("\n" + "=" * 60)
 print(f"{passed}/{passed + failed} DICOM-keeping tests passed.")

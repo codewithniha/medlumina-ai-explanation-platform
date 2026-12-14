@@ -25,7 +25,7 @@ import { ConfidenceRing } from '@/components/confidence-ring'
 import { PageHeader } from './page-header'
 import { RealMedicineItem } from './medicine-screen'
 import { useApp } from '@/lib/app-context'
-import { mockReport, reportTimeline } from '@/lib/mock-data'
+import { NoAnalysis } from './no-analysis'
 import { mapAnalysisToReport } from '@/lib/report-mapper'
 import { cn } from '@/lib/utils'
 
@@ -243,9 +243,16 @@ export function ReportScreen() {
     return <PrescriptionInsight />
   }
 
-  // Falls back to mock data if analysis hasn't actually run yet (e.g. the
-  // patient navigated here directly) so this screen never crashes.
-  const report = session.analysisResult ? mapAnalysisToReport(session.analysisResult) : mockReport
+  // No sample data: without a real analysis, say so instead of showing a made-up report.
+  if (!session.analysisResult) {
+    return (
+      <div>
+        <PageHeader eyebrow={stepEyebrow('report')} title="Your report" description="" />
+        <NoAnalysis what="Your report" />
+      </div>
+    )
+  }
+  const report = mapAnalysisToReport(session.analysisResult)
   const isReportMode = mode === 'xray_report'
 
   return (
@@ -275,7 +282,7 @@ export function ReportScreen() {
                       {report.severity} finding
                     </Badge>
                     <Badge variant="secondary">
-                      {isReportMode ? 'From your report' : 'Chest X-ray · PA view'}
+                      {isReportMode ? 'From your report' : 'Chest X-ray'}
                     </Badge>
                   </div>
                   <h2 className="mt-3 text-xl font-bold text-foreground text-balance">
@@ -390,7 +397,7 @@ export function ReportScreen() {
             <StatCard
               icon={Gauge}
               label={isReportMode ? 'Match confidence' : 'Confidence'}
-              value={`${report.confidence}% high`}
+              value={`${report.confidence}%`}
             />
             <StatCard
               icon={Activity}
@@ -399,41 +406,11 @@ export function ReportScreen() {
               tone="warning"
             />
             <StatCard
-              icon={ShieldCheck}
-              label="Complications"
-              value="None detected"
-              tone="success"
-            />
-            <StatCard
               icon={ClipboardList}
               label="Regions reviewed"
               value={`${report.findings.length} areas`}
             />
           </div>
-
-          {/* Analysis timeline */}
-          <Card>
-            <CardContent className="p-5">
-              <h3 className="mb-4 text-sm font-bold text-foreground">
-                Analysis timeline
-              </h3>
-              <ol className="relative space-y-4 border-l border-border pl-5">
-                {reportTimeline.map((t) => (
-                  <li key={t.label} className="relative">
-                    <span className="absolute -left-[27px] top-0.5 flex size-4 items-center justify-center rounded-full border-2 border-primary bg-background">
-                      <span className="size-1.5 rounded-full bg-primary" />
-                    </span>
-                    <p className="text-sm font-semibold text-foreground">
-                      {t.label}
-                    </p>
-                    <p className="mt-0.5 text-xs leading-relaxed text-muted-foreground">
-                      {t.detail}
-                    </p>
-                  </li>
-                ))}
-              </ol>
-            </CardContent>
-          </Card>
         </div>
       </div>
 

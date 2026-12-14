@@ -143,20 +143,21 @@ def new_visit(p, code=None):
 
 
 def new_doctor(email, pmdc):
+    """An account created BEFORE PMDC checks were dropped (the sign-up route no longer exists)."""
+    conn = core.open_db()
+    try:
+        core.create_doctor_user(conn, email, PW, "Dr Test Person", "F", pmdc)
+    finally:
+        conn.close()
     c = TestClient(app)
-    r = c.post("/auth/register/doctor", json={"email": email, "password": PW, "full_name": "Dr Test Person",
-                                              "father_name": "F", "pmdc_number": pmdc})
-    assert r.status_code == 201, r.text
+    r = c.post("/auth/login", json={"email": email, "password": PW})
+    assert r.status_code == 200, r.text
     return Person(c, r.json()["csrf_token"], r.json()["user"]["user_id"])
 
 
 def approve(admin_row, doc, days=400):
-    from datetime import date, timedelta
-    conn = core.open_db()
-    try:
-        admin_ops.approve_doctor(conn, dict(admin_row), doc.user_id, core.utcnow().date() + timedelta(days=days))
-    finally:
-        conn.close()
+    """PMDC approval no longer exists; kept so the rest of this file reads the same."""
+    return None
 
 
 
@@ -340,9 +341,10 @@ def run():
         print("\n[TEST 10] Who may do it")
         pat = new_patient("pat@example.com")
         sid_p = saved(pat, AN_R)
-        check("patient with a circle edit -> 403", pat.post(E(sid_p), {"base_version_no": 1, "decisions": BOTH, "regions": {"pneumonia": [C(10, 10, 20)]}}).status_code == 403)
+        check("patient editing their OWN visit's circles -> 200", pat.post(E(sid_p), {"base_version_no": 1, "decisions": BOTH, "regions": {"pneumonia": [C(10, 10, 20)]}}).status_code == 200)
+        check("patient editing the doctor's visit -> 404", pat.post(E(sid), {"base_version_no": 3, "decisions": BOTH, "regions": {"pneumonia": [C(10, 10, 20)]}}).status_code == 404)
         check("another doctor's visit -> 404", doc2.post(E(sid), {"base_version_no": 3, "decisions": BOTH, "regions": {"pneumonia": [C(10, 10, 20)]}}).status_code == 404)
-        check("patient's visit untouched", n_versions(sid_p) == 1)
+        check("the doctor's visit is untouched by the refused edits", n_versions(sid) == 3)
 
         print("\n[TEST 11] All-or-nothing still holds with circles")
         sid_f = saved(doc, AN_R)

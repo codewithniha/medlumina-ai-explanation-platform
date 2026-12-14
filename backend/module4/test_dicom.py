@@ -286,11 +286,13 @@ check("garbage file -> 422, no traceback text", r.status_code == 422 and "Traceb
 r = pc.post("/dicom/convert", files={"file": ("a.dcm", b"", "application/dicom")}, headers=ph)
 check("empty file -> 422", r.status_code == 422)
 
+_c = core.open_db()
+core.create_doctor_user(_c, "d1@example.com", PW, "Dr Test Person", "F", "1111-P")
+_c.close()
 dc = TestClient(app)
-r = dc.post("/auth/register/doctor", json={"email": "d1@example.com", "password": PW, "full_name": "Dr Test Person",
-                                           "father_name": "F", "pmdc_number": "1111-P"})
-check("PENDING doctor -> 403 on the route", dc.post("/dicom/convert", files={"file": ("a.dcm", good, "application/dicom")},
-                                                    headers={"X-CSRF-Token": r.json()["csrf_token"]}).status_code == 403)
+r = dc.post("/auth/login", json={"email": "d1@example.com", "password": PW})
+check("an old doctor account (never PMDC-approved) can convert -> 200", dc.post("/dicom/convert", files={"file": ("a.dcm", good, "application/dicom")},
+                                                    headers={"X-CSRF-Token": r.json()["csrf_token"]}).status_code == 200)
 
 old = dicom_api.convert_limiter
 dicom_api.convert_limiter = core.RateLimiter(max_hits=2, window_seconds=600)

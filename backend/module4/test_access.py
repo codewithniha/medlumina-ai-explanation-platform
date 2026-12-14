@@ -12,8 +12,6 @@ Run from backend/module4:   python test_access.py
 Most tests try something FORBIDDEN and expect a refusal.
 """
 
-import builtins
-import getpass
 import os
 import sqlite3
 import sys
@@ -120,11 +118,16 @@ def new_patient(email):
     return Person(c, r.json()["csrf_token"], r.json()["user"]["user_id"])
 
 
-def new_doctor(email, pmdc):
+def new_legacy_doctor(email, pmdc):
+    """An account created BEFORE PMDC checks were dropped (the sign-up route no longer exists)."""
+    conn = core.open_db()
+    try:
+        core.create_doctor_user(conn, email, PW, "Dr Test Person", "Test Father", pmdc)
+    finally:
+        conn.close()
     c = TestClient(app)
-    r = c.post("/auth/register/doctor", json={"email": email, "password": PW, "full_name": "Dr Test Person",
-                                              "father_name": "Test Father", "pmdc_number": pmdc})
-    assert r.status_code == 201, r.text
+    r = c.post("/auth/login", json={"email": email, "password": PW})
+    assert r.status_code == 200, r.text
     return Person(c, r.json()["csrf_token"], r.json()["user"]["user_id"])
 
 
@@ -243,90 +246,29 @@ def run():
         check("admin GET /records -> 403", admin.get("/records").status_code == 403)
         check("admin /session/start -> 403", admin.post("/session/start", START).status_code == 403)
 
-        print("\n[TEST 9] Pending doctor is locked out (acceptance criterion 2)")
-        doc = new_doctor("doc@example.com", "12345-P")
-        check("pending doctor GET /records -> 403", doc.get("/records").status_code == 403)
-        check("pending doctor /session/start -> 403", doc.post("/session/start", START).status_code == 403)
-        r = doc.c.post("/report/transcribe", files={"image": ("r.png", b"x", "image/png")}, headers=doc.h)
-        check("pending doctor /report/transcribe -> 403", r.status_code == 403)
-        check("pending doctor may still see their own status", doc.get("/auth/me").status_code == 200)
-
-        print("\n[TEST 10] Admin approval through the web routes")
-        pend = admin.get("/admin/doctors?status=pending").json()["doctors"]
-        mine = [d for d in pend if d["user_id"] == doc.user_id]
-        check("admin sees the pending doctor with the PMDC number to check", len(mine) == 1 and mine[0]["pmdc_number"] == "12345-P")
-        ap = f"/admin/doctors/{doc.user_id}/approve"
-        check("approve without ticking 'checked on PMDC register' -> 422",
-              admin.post(ap, {"license_valid_upto": future(), "checked_on_pmdc_register": False}).status_code == 422)
-        check("approve with a past licence date -> 422",
-              admin.post(ap, {"license_valid_upto": past(), "checked_on_pmdc_register": True}).status_code == 422)
-        check("approve with a date >10 years away -> 422",
-              admin.post(ap, {"license_valid_upto": future(365 * 11), "checked_on_pmdc_register": True}).status_code == 422)
-        check("approve with a made-up extra field -> 422",
-              admin.post(ap, {"license_valid_upto": future(), "checked_on_pmdc_register": True, "status": "x"}).status_code == 422)
-        check("doctor still locked out after all those refusals", doc.get("/records").status_code == 403)
-        check("approve a user id that is not a doctor (alice) -> 404",
-              admin.post(f"/admin/doctors/{alice.user_id}/approve",
-                         {"license_valid_upto": future(), "checked_on_pmdc_register": True}).status_code == 404)
-        check("a patient cannot use the admin routes -> 403", alice.get("/admin/doctors").status_code == 403)
-        check("a patient cannot approve a doctor -> 403", alice.post(
-            ap, {"license_valid_upto": future(), "checked_on_pmdc_register": True}).status_code == 403)
-        check("a pending doctor cannot approve themselves -> 403", doc.post(
-            ap, {"license_valid_upto": future(), "checked_on_pmdc_register": True}).status_code == 403)
-        check("admin approves with a valid date -> 200",
-              admin.post(ap, {"license_valid_upto": future(), "checked_on_pmdc_register": True}).status_code == 200)
+        print("\n[TEST 9] Old doctor accounts work like any other account (no PMDC approval needed)")
+        check("the doctor sign-up route is gone", TestClient(app).post("/auth/register/doctor", json={}).status_code in (404, 405))
+        doc = new_legacy_doctor("doc@example.com", "12345-P")
+        check("legacy doctor GET /records -> 200", doc.get("/records").status_code == 200)
         r = doc.post("/session/start", START)
-        check("the SAME doctor session now works (no re-login) -> 200", r.status_code == 200)
+        check("legacy doctor /session/start -> 200", r.status_code == 200)
         d_sid, d_code = r.json()["session_id"], r.json()["patient_code"]
-        check("doctor owns the record they started", sql(
+        check("they own the record they started", sql(
             "SELECT owner_user_id FROM patients WHERE patient_code = ?", (d_code,))[0][0] == doc.user_id)
         r = doc.c.post("/report/transcribe", files={"image": ("r.png", b"x", "image/png")}, headers=doc.h)
-        check("verified doctor /report/transcribe -> 200", r.status_code == 200)
-        check("doctor cannot open alice's visit", doc.post("/session/ask", {"session_id": a_sid, "question": "hi"}).status_code == 404)
-        check("alice cannot open the doctor's visit", alice.post("/session/ask", {"session_id": d_sid, "question": "hi"}).status_code == 404)
+        check("legacy doctor /report/transcribe -> 200", r.status_code == 200)
+        check("they cannot open alice's visit", doc.post("/session/ask", {"session_id": a_sid, "question": "hi"}).status_code == 404)
+        check("alice cannot open their visit", alice.post("/session/ask", {"session_id": d_sid, "question": "hi"}).status_code == 404)
+        check("admin still cannot open anyone's visit", admin.post("/session/ask", {"session_id": d_sid, "question": "hi"}).status_code == 403)
 
-        print("\n[TEST 11] Revocation and expiry close the door on the next request")
-        rj = admin.post(f"/admin/doctors/{doc.user_id}/reject", {"reason": "register shows a different name"})
-        check("admin rejects/revokes -> 200", rj.status_code == 200)
-        check("doctor's very next request -> 403", doc.post("/session/ask", {"session_id": d_sid, "question": "hi"}).status_code == 403)
-        admin.post(ap, {"license_valid_upto": future(), "checked_on_pmdc_register": True})
-        check("re-approved -> access returns", doc.get("/records").status_code == 200)
-        sql("UPDATE doctor_profiles SET license_valid_upto = ? WHERE user_id = ?", (past(), doc.user_id))
-        check("licence date passes -> 403", doc.get("/records").status_code == 403)
+        print("\n[TEST 10] Admin routes stay admin-only; disabling an account closes the door at once")
+        check("a patient cannot use the admin routes -> 403", alice.get("/admin/doctors").status_code == 403)
+        check("an old doctor account cannot use the admin routes -> 403", doc.get("/admin/doctors").status_code == 403)
+        check("admin can still open the admin routes -> 200", admin.get("/admin/doctors").status_code == 200)
+        sql("UPDATE users SET status = 'disabled' WHERE user_id = ?", (doc.user_id,))
+        check("disabled account's very next request -> 401", doc.get("/records").status_code == 401)
 
-        print("\n[TEST 12] Audit trail of admin decisions")
-        rows = sql("SELECT actor_user_id, actor_role, action, target_id FROM audit_log WHERE action LIKE 'admin_%'")
-        acts = [r["action"] for r in rows]
-        check("approve and reject were recorded", "admin_approve_doctor" in acts and "admin_reject_doctor" in acts)
-        check("... with the admin as actor", all(r["actor_user_id"] == admin.user_id and r["actor_role"] == "admin" for r in rows))
-        text = "\n".join(" | ".join(str(v) for v in tuple(r)) for r in sql("SELECT * FROM audit_log"))
-        check("no PMDC number in the audit log", "12345-P" not in text)
-        check("no email in the audit log", "@example.com" not in text)
-
-        print("\n[TEST 13] approve_doctor.py (command-line tool) with scripted input")
-        doc2 = new_doctor("doc2@example.com", "99999-Q")
-        import approve_doctor
-        # The first doctor (licence expired in test 11) is also waiting: skip them, approve doctor 2.
-        answers = iter(["admin@example.com", "s", "a", future(400)])
-        orig_input, orig_pw = builtins.input, getpass.getpass
-        builtins.input = lambda prompt="": next(answers)
-        getpass.getpass = lambda prompt="": PW
-        try:
-            rc = approve_doctor.main()
-        finally:
-            builtins.input, getpass.getpass = orig_input, orig_pw
-        check("script returns success", rc == 0)
-        check("doctor 2 is now verified", sql("SELECT status FROM users WHERE user_id = ?", (doc2.user_id,))[0][0] == "verified")
-        check("the skipped doctor was NOT approved", sql("SELECT status FROM users WHERE user_id = ?", (doc.user_id,))[0][0] == "pending")
-        check("doctor 2 session works", doc2.get("/records").status_code == 200)
-        builtins.input, getpass.getpass = (lambda p="": "alice@example.com"), (lambda p="": PW)
-        try:
-            rc = approve_doctor.main()
-        finally:
-            builtins.input, getpass.getpass = orig_input, orig_pw
-        check("a non-admin cannot use the script", rc == 1)
-
-        print("\n[TEST 14] Logout really ends access to the data")
+        print("\n[TEST 11] Logout really ends access to the data")
         r = alice.post("/auth/logout")
         check("logout -> 200", r.status_code == 200)
         check("alice's old cookie can no longer read her records", alice.get("/records").status_code == 401)

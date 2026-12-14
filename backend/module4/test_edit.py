@@ -143,20 +143,21 @@ def new_visit(p, code=None):
 
 
 def new_doctor(email, pmdc):
+    """An account created BEFORE PMDC checks were dropped (the sign-up route no longer exists)."""
+    conn = core.open_db()
+    try:
+        core.create_doctor_user(conn, email, PW, "Dr Test Person", "F", pmdc)
+    finally:
+        conn.close()
     c = TestClient(app)
-    r = c.post("/auth/register/doctor", json={"email": email, "password": PW, "full_name": "Dr Test Person",
-                                              "father_name": "F", "pmdc_number": pmdc})
-    assert r.status_code == 201, r.text
+    r = c.post("/auth/login", json={"email": email, "password": PW})
+    assert r.status_code == 200, r.text
     return Person(c, r.json()["csrf_token"], r.json()["user"]["user_id"])
 
 
 def approve(admin_row, doc, days=400):
-    from datetime import date, timedelta
-    conn = core.open_db()
-    try:
-        admin_ops.approve_doctor(conn, dict(admin_row), doc.user_id, core.utcnow().date() + timedelta(days=days))
-    finally:
-        conn.close()
+    """PMDC approval no longer exists; kept so the rest of this file reads the same."""
+    return None
 
 
 
@@ -198,9 +199,9 @@ def run():
 
         print("\n[TEST 1] Who may NOT edit (acceptance criteria 1 and 2)")
         check("not logged in -> 401", TestClient(app).post(E(sid), json=GOOD).status_code == 401)
-        check("PATIENT calling the edit route directly -> 403", pat.post(E(sid_p), GOOD).status_code == 403)
-        check("... even with a garbage body -> still 403 (permission is checked first)", pat.post(E(sid_p), {"x": 1}).status_code == 403)
-        check("pending doctor -> 403", pending.post(E(sid), GOOD).status_code == 403)
+        check("another account editing the doctor's visit -> 404", pat.post(E(sid), GOOD).status_code == 404)
+        check("... even with a garbage body -> still 404 (ownership is checked first)", pat.post(E(sid), {"x": 1}).status_code == 404)
+        check("a third account (never PMDC-approved) editing it -> 404", pending.post(E(sid), GOOD).status_code == 404)
         check("admin -> 403", admin.post(E(sid), GOOD).status_code == 403)
         r = doc.c.post(E(sid), json=GOOD)
         check("verified doctor WITHOUT the CSRF header -> 403", r.status_code == 403)
@@ -324,14 +325,14 @@ def run():
         check("no stray picture rows were added", sql("SELECT COUNT(*) FROM visit_files WHERE session_id=?", (sid3,))[0][0] == 3)
         check("the same edit works once the fault is gone", doc.post(E(sid3), {"base_version_no": 1, "decisions": {"pneumonia": "remove", "pleural_effusion": "confirm"}}).status_code == 200)
 
-        print("\n[TEST 11] Revocation and expiry close the edit door too")
+        print("\n[TEST 11] Disabling an account closes the edit door; a licence date no longer matters")
         sid4, _ = new_visit(doc2)
         doc2.save(sid4)
         check("doctor 2 can edit now", doc2.post(E(sid4), {"base_version_no": 1, "decisions": {"pneumonia": "confirm", "pleural_effusion": "remove"}}).status_code == 200)
-        admin.post(f"/admin/doctors/{doc2.user_id}/reject", {"reason": "x"})
-        check("after the admin revokes doctor 2 -> 403 on the very next edit", doc2.post(E(sid4), {"base_version_no": 2, "decisions": {"pneumonia": "remove"}}).status_code == 403)
+        sql("UPDATE users SET status = 'disabled' WHERE user_id = ?", (doc2.user_id,))
+        check("after the account is disabled -> 401 on the very next edit", doc2.post(E(sid4), {"base_version_no": 2, "decisions": {"pneumonia": "remove"}}).status_code == 401)
         sql("UPDATE doctor_profiles SET license_valid_upto = ? WHERE user_id = ?", ((core.utcnow().date().replace(year=2000)).isoformat(), doc.user_id))
-        check("expired licence -> 403 on edit", doc.post(E(sid2), {"base_version_no": 2, "decisions": {"pneumonia": "remove", "pleural_effusion": "confirm"}}).status_code == 403)
+        check("expired licence date -> edit still works (200)", doc.post(E(sid2), {"base_version_no": 2, "decisions": {"pneumonia": "remove", "pleural_effusion": "confirm"}}).status_code == 200)
 
         print("\n[TEST 12] Template itself")
         from doctor_edit import build_report_text

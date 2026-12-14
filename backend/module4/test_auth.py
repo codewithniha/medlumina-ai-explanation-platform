@@ -220,29 +220,31 @@ def run() -> bool:
     check("GET needs no CSRF token", c.get("/t/any-user").status_code == 200)
     check("a CSRF token from another user's session is refused", post(c, "/t/patient-write", csrf_of(c2)).status_code == 403)
 
-    print("\n[TEST 8] A patient cannot reach doctor or admin functions (acceptance criterion 1)")
+    print("\n[TEST 8] Review/edit routes are open to ordinary accounts, admin routes are not")
     r = post(c, "/t/doctor-edit", tok)
-    check("patient -> doctor edit route = 403", r.status_code == 403)
-    check("patient -> doctor read route (GET) = 403", c.get("/t/doctor-read").status_code == 403)
-    check("patient -> admin route = 403", post(c, "/t/admin-only", tok).status_code == 403)
+    check("ordinary account -> review/edit route = 200 (no PMDC needed)", r.status_code == 200)
+    check("ordinary account -> review read route (GET) = 200", c.get("/t/doctor-read").status_code == 200)
+    check("ordinary account -> admin route = 403", post(c, "/t/admin-only", tok).status_code == 403)
+    check("edit route still needs the CSRF header", post(c, "/t/doctor-edit").status_code == 403)
 
-    print("\n[TEST 9] Doctors: pending until approved (acceptance criterion 2)")
+    print("\n[TEST 9] PMDC sign-up is gone; old doctor accounts keep working")
+    check("POST /auth/register/doctor no longer exists",
+          TestClient(app).post("/auth/register/doctor", json={"email": "d@example.com", "password": PW,
+                "full_name": "Dr X", "pmdc_number": "1"}).status_code in (404, 405))
+    conn = core.open_db()
+    legacy = core.create_doctor_user(conn, "doc@example.com", PW, "Dr Test Person", "Test Father", " 12345-p ")
+    conn.close()
+    doc_id = legacy["user_id"]
+    check("legacy doctor row is still 'pending' (never PMDC-approved)", legacy["status"] == "pending")
     dc = TestClient(app)
-    r = reg_doctor(dc, "doc@example.com", " 12345-p ")
-    check("doctor registers (201) as 'pending' with a DR- code",
-          r.status_code == 201 and r.json()["user"]["status"] == "pending" and r.json()["user"]["display_id"].startswith("DR-"))
-    doc_id = r.json()["user"]["user_id"]
+    check("legacy doctor can log in", dc.post("/auth/login", json={"email": "doc@example.com", "password": PW}).status_code == 200)
     dtok = csrf_of(dc)
-    check("pending doctor -> doctor edit = 403", post(dc, "/t/doctor-edit", dtok).status_code == 403)
-    check("pending doctor -> doctor read (GET) = 403", dc.get("/t/doctor-read").status_code == 403)
-    check("pending doctor can still see their own status", dc.get("/auth/me").json()["doctor"]["verification_status"] == "pending")
+    check("legacy doctor -> review/edit = 200 without any approval", post(dc, "/t/doctor-edit", dtok).status_code == 200)
+    check("legacy doctor -> review read (GET) = 200", dc.get("/t/doctor-read").status_code == 200)
     check("/auth/me never exposes the PMDC number", "12345" not in dc.get("/auth/me").text)
-    check("doctor -> patient-only route = 403", post(dc, "/t/patient-write", dtok).status_code == 403)
-    r2 = reg_doctor(TestClient(app), "doc2@example.com", "12345-P")
-    check("same PMDC number (different spacing/case) on another account -> 409", r2.status_code == 409)
-    check("... and no orphan account was left behind", sql("SELECT COUNT(*) AS n FROM users WHERE email = 'doc2@example.com'")[0]["n"] == 0)
+    check("legacy doctor -> patient-only route = 403", post(dc, "/t/patient-write", dtok).status_code == 403)
 
-    print("\n[TEST 10] Admin approval opens the door; revocation closes it at once")
+    print("\n[TEST 10] Admin is kept out of user routes; disabling closes the door at once")
     ac = TestClient(app)
     conn = core.open_db()
     admin = core.create_admin_user(conn, "admin@example.com", PW, "Admin One")
@@ -251,25 +253,19 @@ def run() -> bool:
     ac.post("/auth/login", json={"email": "admin@example.com", "password": PW})
     atok = csrf_of(ac)
     check("admin -> admin route = 200", post(ac, "/t/admin-only", atok).status_code == 200)
-    check("doctor -> admin route = 403", post(dc, "/t/admin-only", dtok).status_code == 403)
-    approve_doctor(doc_id, admin["user_id"], future())
-    check("approved doctor -> doctor edit = 200 (same session, no re-login)", post(dc, "/t/doctor-edit", dtok).status_code == 200)
-    check("approved doctor -> doctor read (GET) = 200", dc.get("/t/doctor-read").status_code == 200)
-    sql("UPDATE users SET status = 'rejected' WHERE user_id = ?", (doc_id,))
-    check("admin revokes approval -> doctor's very next request = 403", post(dc, "/t/doctor-edit", dtok).status_code == 403)
-    approve_doctor(doc_id, admin["user_id"], future())
+    check("admin -> review/edit route = 403 (admins do not touch user records)", post(ac, "/t/doctor-edit", atok).status_code == 403)
+    check("admin -> review read (GET) = 403", ac.get("/t/doctor-read").status_code == 403)
+    check("legacy doctor -> admin route = 403", post(dc, "/t/admin-only", dtok).status_code == 403)
+    sql("UPDATE users SET status = 'disabled' WHERE user_id = ?", (doc_id,))
+    check("disabled account's very next request = 401", post(dc, "/t/doctor-edit", dtok).status_code == 401)
 
-    print("\n[TEST 11] An expired PMDC licence closes the doctor door by itself")
+    print("\n[TEST 11] A PMDC licence date no longer matters")
+    sql("UPDATE users SET status = 'pending' WHERE user_id = ?", (doc_id,))
     sql("UPDATE doctor_profiles SET license_valid_upto = ? WHERE user_id = ?", (past(), doc_id))
-    r = post(dc, "/t/doctor-edit", dtok)
-    check("licence expired yesterday -> 403", r.status_code == 403 and "licence_expired" in r.text)
-    check("account dropped back to 'pending', profile marked 'expired'",
-          sql("SELECT status FROM users WHERE user_id = ?", (doc_id,))[0]["status"] == "pending"
-          and sql("SELECT verification_status FROM doctor_profiles WHERE user_id = ?", (doc_id,))[0]["verification_status"] == "expired")
-    check("an audit row 'doctor_license_expired' was written",
-          sql("SELECT COUNT(*) AS n FROM audit_log WHERE action = 'doctor_license_expired'")[0]["n"] == 1)
-    approve_doctor(doc_id, admin["user_id"], future())
-    check("after the admin re-approves with a new expiry date, access returns", post(dc, "/t/doctor-edit", dtok).status_code == 200)
+    dc2 = TestClient(app)
+    dc2.post("/auth/login", json={"email": "doc@example.com", "password": PW})
+    check("expired licence date on an old doctor row -> still 200",
+          post(dc2, "/t/doctor-edit", csrf_of(dc2)).status_code == 200)
 
     print("\n[TEST 12] Logout, expiry and idle timeout")
     lo = TestClient(app)
@@ -315,7 +311,7 @@ def run() -> bool:
     print("\n[TEST 15] Audit log")
     actions = {r["action"] for r in sql("SELECT action FROM audit_log")}
     check("expected actions were recorded",
-          {"register_patient", "register_doctor", "login_ok", "login_failed", "login_blocked", "create_admin"} <= actions)
+          {"register_patient", "login_ok", "login_failed", "login_blocked", "create_admin"} <= actions)
     audit_text = "\n".join(" | ".join(str(v) for v in tuple(r)) for r in sql("SELECT * FROM audit_log"))
     check("no email addresses in the audit log", "@example.com" not in audit_text)
     check("no PMDC numbers in the audit log", "12345" not in audit_text)

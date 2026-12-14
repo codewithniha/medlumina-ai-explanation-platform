@@ -25,7 +25,7 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { BrandLogo } from '@/components/brand-logo'
 import { useApp } from '@/lib/app-context'
-import { testimonials, faqItems } from '@/lib/mock-data'
+import { faqItems } from '@/lib/mock-data'
 import { cn } from '@/lib/utils'
 
 const features = [
@@ -487,42 +487,6 @@ function Privacy() {
   )
 }
 
-function Testimonials() {
-  return (
-    <section className="py-20 sm:py-28">
-      <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
-        <SectionHeading
-          eyebrow="Loved by patients"
-          title="Clarity people can feel"
-        />
-        <div className="mt-14 grid grid-cols-1 gap-6 md:grid-cols-3">
-          {testimonials.map((t) => (
-            <figure
-              key={t.name}
-              className="flex flex-col rounded-2xl border border-border bg-card p-7"
-            >
-              <div className="flex gap-0.5 text-primary">
-                {Array.from({ length: 5 }).map((_, i) => (
-                  <Star key={i} className="size-4 fill-current" />
-                ))}
-              </div>
-              <blockquote className="mt-4 flex-1 text-[15px] leading-relaxed text-foreground/90 text-pretty">
-                &ldquo;{t.quote}&rdquo;
-              </blockquote>
-              <figcaption className="mt-6 border-t border-border pt-4">
-                <p className="text-sm font-semibold text-foreground">
-                  {t.name}
-                </p>
-                <p className="text-xs text-muted-foreground">{t.role}</p>
-              </figcaption>
-            </figure>
-          ))}
-        </div>
-      </div>
-    </section>
-  )
-}
-
 function FAQ() {
   const [open, setOpen] = useState<number | null>(0)
   return (
@@ -709,7 +673,6 @@ export function LandingScreen() {
         <HowItWorks />
         <Benefits />
         <Privacy />
-        <Testimonials />
         <FAQ />
         <FinalCTA />
       </main>

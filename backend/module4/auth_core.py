@@ -236,7 +236,7 @@ def _get_public_user(conn, user_id: str) -> dict:
 def create_patient_user(conn, email: str, password: str, full_name: str = "") -> dict:
     try:
         user_id = _insert_user(conn, email=email, password=password, role="patient",
-                               full_name=full_name, status="active", display_prefix=None)
+                               full_name=full_name, status="active", display_prefix="ID")
         audit(conn, user_id, "patient", "register_patient", "user", user_id)
         conn.commit()
     except Exception:

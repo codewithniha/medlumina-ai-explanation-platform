@@ -143,20 +143,21 @@ def new_visit(p, code=None):
 
 
 def new_doctor(email, pmdc):
+    """An account created BEFORE PMDC checks were dropped (the sign-up route no longer exists)."""
+    conn = core.open_db()
+    try:
+        core.create_doctor_user(conn, email, PW, "Dr Test Person", "F", pmdc)
+    finally:
+        conn.close()
     c = TestClient(app)
-    r = c.post("/auth/register/doctor", json={"email": email, "password": PW, "full_name": "Dr Test Person",
-                                              "father_name": "F", "pmdc_number": pmdc})
-    assert r.status_code == 201, r.text
+    r = c.post("/auth/login", json={"email": email, "password": PW})
+    assert r.status_code == 200, r.text
     return Person(c, r.json()["csrf_token"], r.json()["user"]["user_id"])
 
 
 def approve(admin_row, doc, days=400):
-    from datetime import date, timedelta
-    conn = core.open_db()
-    try:
-        admin_ops.approve_doctor(conn, dict(admin_row), doc.user_id, core.utcnow().date() + timedelta(days=days))
-    finally:
-        conn.close()
+    """PMDC approval no longer exists; kept so the rest of this file reads the same."""
+    return None
 
 
 def run():
@@ -190,12 +191,11 @@ def run():
         print("\n[TEST 1] Not logged in -> 401")
         check("GET /doctor/visits/{id}", TestClient(app).get(f"/doctor/visits/{sid}").status_code == 401)
 
-        print("\n[TEST 2] Who may NOT call a doctor route (acceptance criterion 2)")
-        check("patient -> 403", pat.get(f"/doctor/visits/{sid_p}").status_code == 403)
-        check("pending doctor -> 403", pending.get(f"/doctor/visits/{sid}").status_code == 403)
+        print("\n[TEST 2] Who may call a review route (any signed-in account, own visits only)")
+        check("patient reviewing their OWN visit -> 200 (no PMDC rule any more)", pat.get(f"/doctor/visits/{sid_p}").status_code == 200)
+        check("patient reviewing someone else's visit -> 404", pat.get(f"/doctor/visits/{sid}").status_code == 404)
+        check("a never-approved account reviewing the first doctor's visit -> 404", pending.get(f"/doctor/visits/{sid}").status_code == 404)
         check("admin -> 403", admin.get(f"/doctor/visits/{sid}").status_code == 403)
-        admin.post(f"/admin/doctors/{pending.user_id}/reject", {"reason": "x"})
-        check("rejected doctor -> 403", pending.get(f"/doctor/visits/{sid}").status_code == 403)
 
         print("\n[TEST 3] A verified doctor reviewing their own visit")
         r = doc.get(f"/doctor/visits/{sid}")
@@ -219,12 +219,12 @@ def run():
         check("a non-UUID id -> 404", doc.get("/doctor/visits/..%2F..%2Fetc").status_code == 404)
         check("doctor 2 cannot review the first doctor's visit -> 404", doc2.get(f"/doctor/visits/{sid}").status_code == 404)
 
-        print("\n[TEST 5] Revocation and expiry close the door at the next request")
+        print("\n[TEST 5] Disabling an account closes the door at the next request; a licence date no longer matters")
         check("doctor can review now", doc.get(f"/doctor/visits/{sid}").status_code == 200)
         sql("UPDATE doctor_profiles SET license_valid_upto = date('now','-1 day') WHERE user_id = ?", (doc.user_id,))
-        check("licence date passes -> 403", doc.get(f"/doctor/visits/{sid}").status_code == 403)
-        admin.post(f"/admin/doctors/{doc2.user_id}/reject", {"reason": "revoked"})
-        check("admin revokes doctor 2 -> their next request is 403", doc2.get(f"/doctor/visits/{sid_other}").status_code == 403)
+        check("licence date passes -> still 200 (PMDC dropped)", doc.get(f"/doctor/visits/{sid}").status_code == 200)
+        sql("UPDATE users SET status = 'disabled' WHERE user_id = ?", (doc2.user_id,))
+        check("disabled account -> their next request is 401", doc2.get(f"/doctor/visits/{sid_other}").status_code == 401)
 
         print("\n[TEST 6] Step 5 is view-only: no way to change anything through /doctor")
         approve(admin_row, doc)

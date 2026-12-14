@@ -2,8 +2,7 @@
 auth_api.py  --  Step 3a: the web layer for authentication.
 
 Provides:
-  POST /auth/register/patient
-  POST /auth/register/doctor      (account stays 'pending' until an admin approves)
+  POST /auth/register/patient     (the only sign-up: everyone is an ordinary account)
   POST /auth/login
   POST /auth/logout
   GET  /auth/me
@@ -11,7 +10,8 @@ Provides:
 and the guard dependencies every other route will use (step 3b):
   current_user            -> any logged-in user, else 401
   require_role("patient") -> logged-in AND that role, else 401/403
-  require_verified_doctor -> doctor whose PMDC approval is valid right now
+  require_member          -> any signed-in ordinary account (patient, or a legacy doctor account)
+  require_verified_doctor -> alias of require_member (PMDC verification was dropped, Nov 2026)
   require_admin           -> admin only
 
 Every guard that is used on a POST/PUT/PATCH/DELETE route also checks the CSRF
@@ -75,15 +75,6 @@ class RegisterPatientRequest(BaseModel):
     full_name: str = Field(default="", max_length=200)
 
 
-class RegisterDoctorRequest(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-    email: str = Field(max_length=1024)
-    password: str = Field(max_length=1024)
-    full_name: str = Field(max_length=200)            # exactly as on the PMDC register
-    father_name: str = Field(default="", max_length=200)
-    pmdc_number: str = Field(max_length=64)
-
-
 class LoginRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     email: str = Field(max_length=1024)
@@ -119,14 +110,11 @@ def require_role(*roles: str):
 require_admin = require_role("admin")
 
 
-def require_verified_doctor(request: Request, user: dict = Depends(current_user), db=Depends(get_db)) -> dict:
-    _enforce_csrf(request, user)
-    if user["role"] != "doctor":
-        raise HTTPException(status_code=403, detail="You do not have permission to do this.")
-    ok, reason = core.doctor_gate(db, user["user_id"])
-    if not ok:
-        raise HTTPException(status_code=403, detail=f"Doctor access is not active ({reason}).")
-    return user
+# PMDC verification was dropped (Nov 2026): every signed-in ordinary account may use the review/edit
+# features, but ONLY on records it owns (every route still checks ownership via session_is_owned).
+# The old name is kept as an alias so existing routes keep working unchanged.
+require_member = require_role("patient", "doctor")
+require_verified_doctor = require_member
 
 
 def _client_view(user: dict) -> dict:
@@ -141,23 +129,6 @@ def register_patient(body: RegisterPatientRequest, request: Request, response: R
         user = core.create_patient_user(db, body.email, body.password, body.full_name)
     except core.EmailTaken:
         raise HTTPException(status_code=409, detail="An account with this email already exists.")
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=str(e))
-    token = core.create_session(db, user["user_id"])
-    _set_session_cookie(response, token)
-    return {"user": user, "csrf_token": core.csrf_token_for(token)}
-
-
-@router.post("/register/doctor", status_code=201)
-def register_doctor(body: RegisterDoctorRequest, request: Request, response: Response, db=Depends(get_db)):
-    _limit(register_limiter, request)
-    try:
-        user = core.create_doctor_user(db, body.email, body.password, body.full_name,
-                                       body.father_name, body.pmdc_number)
-    except core.EmailTaken:
-        raise HTTPException(status_code=409, detail="An account with this email already exists.")
-    except core.PmdcTaken:
-        raise HTTPException(status_code=409, detail="This PMDC number is already registered to another account.")
     except ValueError as e:
         raise HTTPException(status_code=422, detail=str(e))
     token = core.create_session(db, user["user_id"])

@@ -23,6 +23,7 @@ import { Badge } from '@/components/ui/badge'
 import { PageHeader } from './page-header'
 import { useApp } from '@/lib/app-context'
 import { mockReport } from '@/lib/mock-data'
+import { NoAnalysis } from './no-analysis'
 import { mapAnalysisToReport } from '@/lib/report-mapper'
 import { cn } from '@/lib/utils'
 
@@ -108,7 +109,7 @@ function ControlSlider({
   )
 }
 
-export function VisualScreen() {
+function VisualScreenInner() {
   const { navigate, stepEyebrow, session } = useApp()
   const analysisResult = session.analysisResult
   const hasReal = !!analysisResult
@@ -509,4 +510,17 @@ function LegendDot({ className, label }: { className: string; label: string }) {
       {label}
     </span>
   )
+}
+
+export function VisualScreen() {
+  const { session, stepEyebrow } = useApp()
+  if (!session.analysisResult) {
+    return (
+      <div>
+        <PageHeader eyebrow={stepEyebrow('visual')} title="Visual explanation" description="" />
+        <NoAnalysis what="The visual explanation" />
+      </div>
+    )
+  }
+  return <VisualScreenInner />
 }

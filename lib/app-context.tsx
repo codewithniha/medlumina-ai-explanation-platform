@@ -27,8 +27,8 @@ export type InputMode = 'xray_report' | 'xray_only' | 'prescription_only'
 // Which workflow steps exist for each input mode, in order. This powers both
 // the sidebar stepper and the progress indicator.
 export const modeSteps: Record<InputMode, ScreenId[]> = {
-  xray_report: ['input', 'report', 'visual', 'qa', 'medicine', 'summary'],
-  xray_only: ['input', 'report', 'visual', 'qa', 'medicine', 'summary'],
+  xray_report: ['input', 'report', 'visual', 'qa', 'summary'],
+  xray_only: ['input', 'report', 'visual', 'qa', 'summary'],
   // Prescription-only has no image, so "Visual Explanation" is dropped and the
   // medicine content is folded into step 2 ("Medicine & Condition Insight").
   prescription_only: ['input', 'report', 'qa', 'summary'],

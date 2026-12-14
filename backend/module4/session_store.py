@@ -44,10 +44,12 @@ def _generate_patient_code() -> str:
     cryptographically random, so codes aren't guessable/enumerable --
     matters here since this is the only thing standing between a stranger
     and someone else's medical conversation history.
-    Format: "PT-XXXXXX" (6 hex chars = 16.7M possibilities, collision
+    (Records created before Nov 2026 keep their old "PT-XXXXXX" codes; lookups match the stored
+    code exactly, so both kinds keep working.)
+    Format: "ID-XXXXXX" (6 hex chars = 16.7M possibilities, collision
     check below handles the astronomically unlikely clash anyway).
     """
-    return f"PT-{secrets.token_hex(3).upper()}"
+    return f"ID-{secrets.token_hex(3).upper()}"
 
 
 def init_db() -> None:
@@ -423,7 +425,7 @@ def _offline_verification() -> bool:
         pid1, code1 = create_patient(name="Test Patient")
         check("returns a non-empty patient_id", bool(pid1))
         check("returns a non-empty patient_code", bool(code1))
-        check("patient_code has the expected PT- prefix", code1.startswith("PT-"))
+        check("patient_code has the expected ID- prefix", code1.startswith("ID-"))
 
         print("\n[TEST 10] get_patient_by_code() finds the patient by their real code, case/whitespace-insensitively")
         looked_up = get_patient_by_code(f"  {code1.lower()}  ")

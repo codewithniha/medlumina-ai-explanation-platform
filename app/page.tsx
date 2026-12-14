@@ -6,7 +6,7 @@ import { AuthProvider, useAuth } from '@/lib/auth-context'
 import { ToastProvider } from '@/components/ui/toast'
 import { AppShell } from '@/components/app-shell'
 import { LandingScreen } from '@/components/screens/landing-screen'
-import { AdminNoticeScreen, AuthScreen, DoctorNotActiveScreen } from '@/components/screens/auth-screen'
+import { AdminNoticeScreen, AuthScreen } from '@/components/screens/auth-screen'
 import { InputScreen } from '@/components/screens/input-screen'
 import { ReportScreen } from '@/components/screens/report-screen'
 import { VisualScreen } from '@/components/screens/visual-screen'
@@ -18,7 +18,6 @@ import { DoctorScreen } from '@/components/screens/doctor-screen'
 
 function WorkflowScreen() {
   const { screen } = useApp()
-  const { user } = useAuth()
   switch (screen) {
     case 'input':
       return <InputScreen />
@@ -35,9 +34,9 @@ function WorkflowScreen() {
     case 'records':
       return <RecordsScreen />
     case 'doctor':
-      // The server refuses doctor routes to anyone who is not an approved doctor;
-      // this check only keeps the screen from showing for the wrong account.
-      return user?.role === 'doctor' ? <DoctorScreen /> : <InputScreen />
+      // Review & edit screen: open to every signed-in account, but the server only
+      // lets you touch records you own.
+      return <DoctorScreen />
     default:
       return <InputScreen />
   }
@@ -67,13 +66,6 @@ function Router() {
 
   if (user.role === 'admin') {
     return <AdminNoticeScreen />
-  }
-
-  // A doctor can use the app only while their PMDC approval is active. This
-  // screen is a courtesy -- the SERVER refuses every doctor request (403)
-  // unless the approval is valid, whatever the screen shows.
-  if (user.role === 'doctor' && user.status !== 'verified') {
-    return <DoctorNotActiveScreen />
   }
 
   return (

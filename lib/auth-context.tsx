@@ -14,7 +14,6 @@ import {
   getMe,
   login as loginRequest,
   logoutRequest,
-  registerDoctor as registerDoctorRequest,
   registerPatient as registerPatientRequest,
   setCsrfToken,
   setUnauthorizedHandler,
@@ -35,13 +34,6 @@ type AuthContextValue = {
   backendUnreachable: boolean
   signIn: (email: string, password: string) => Promise<void>
   signUpPatient: (email: string, password: string, fullName: string) => Promise<void>
-  signUpDoctor: (input: {
-    email: string
-    password: string
-    full_name: string
-    father_name: string
-    pmdc_number: string
-  }) => Promise<void>
   signOut: () => Promise<void>
   refresh: () => Promise<void>
 }
@@ -103,13 +95,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setStatus('authenticated')
   }, [])
 
-  const signUpDoctor = useCallback(async (input: Parameters<AuthContextValue['signUpDoctor']>[0]) => {
-    const me = await registerDoctorRequest(input)
-    setUser(me.user)
-    setStatus('authenticated')
-    void refresh()
-  }, [refresh])
-
   const signOut = useCallback(async () => {
     try {
       await logoutRequest()
@@ -128,11 +113,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       backendUnreachable,
       signIn,
       signUpPatient,
-      signUpDoctor,
       signOut,
       refresh,
     }),
-    [status, user, doctor, backendUnreachable, signIn, signUpPatient, signUpDoctor, signOut, refresh],
+    [status, user, doctor, backendUnreachable, signIn, signUpPatient, signOut, refresh],
   )
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>

@@ -59,7 +59,7 @@ const stepMeta: Record<
   medicine: { icon: Pill, label: 'Medicine & Symptoms' },
   summary: { icon: ClipboardCheck, label: 'Summary' },
   records: { icon: FolderOpen, label: 'My Records' },
-  doctor: { icon: Stethoscope, label: 'Doctor Dashboard' },
+  doctor: { icon: Stethoscope, label: 'Review & Edit' },
 }
 
 function buildNav(mode: InputMode, steps: ScreenId[]): NavItem[] {
@@ -175,10 +175,7 @@ function SidebarContent({
       .slice(0, 2)
       .map((p) => p[0]?.toUpperCase())
       .join('') || '?'
-  const roleLabel =
-    user?.role === 'doctor'
-      ? `Doctor${user.display_id ? ` · ${user.display_id}` : ''}`
-      : 'Patient account'
+  const roleLabel = user?.display_id ? `Account · ${user.display_id}` : 'Your account'
   const workflowNav = buildNav(session.inputMode, steps)
   return (
     <>
@@ -222,26 +219,24 @@ function SidebarContent({
             <FolderOpen className="size-[18px] shrink-0" />
             {!collapsed && 'My Records'}
           </button>
-          {user?.role === 'doctor' && (
-            <button
-              onClick={() => {
-                navigate('doctor')
-                onNavigate?.()
-              }}
-              title={collapsed ? 'Doctor Dashboard' : undefined}
-              aria-current={screen === 'doctor' ? 'page' : undefined}
-              className={cn(
-                'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
-                collapsed && 'justify-center px-0',
-                screen === 'doctor'
-                  ? 'bg-primary text-primary-foreground'
-                  : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
-              )}
-            >
-              <Stethoscope className="size-[18px] shrink-0" />
-              {!collapsed && 'Doctor Dashboard'}
-            </button>
-          )}
+          <button
+            onClick={() => {
+              navigate('doctor')
+              onNavigate?.()
+            }}
+            title={collapsed ? 'Review & Edit' : undefined}
+            aria-current={screen === 'doctor' ? 'page' : undefined}
+            className={cn(
+              'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
+              collapsed && 'justify-center px-0',
+              screen === 'doctor'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+            )}
+          >
+            <Stethoscope className="size-[18px] shrink-0" />
+            {!collapsed && 'Review & Edit'}
+          </button>
         </div>
 
         {/* Workflow group */}

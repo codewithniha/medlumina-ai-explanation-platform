@@ -421,7 +421,7 @@ export function InputScreen() {
         setSession({ sessionId: result.session_id, patientCode: result.patient_code })
         if (result.patient_code && result.patient_code !== session.patientCode) {
           toast({
-            title: `Your Patient ID: ${result.patient_code}`,
+            title: `Your ID: ${result.patient_code}`,
             description:
               'Save this ID to access this visit again later -- you\u2019ll need it, there\u2019s no other way to look it up.',
           })
@@ -777,7 +777,7 @@ export function InputScreen() {
       .then((result) => setLookupResults(result.sessions))
       .catch((err: unknown) => {
         if (err instanceof ApiError && err.status === 404) {
-          setLookupError("That Patient ID wasn't found. Double-check it and try again.")
+          setLookupError("That ID wasn't found. Double-check it and try again.")
         } else {
           setLookupError(
             err instanceof Error ? err.message : 'Could not check for past visits.',
@@ -816,7 +816,7 @@ export function InputScreen() {
     toast({
       title: `New visit linked to ${trimmed}`,
       description:
-        'Fill in the form below as usual for this visit -- it will be saved under the same Patient ID.',
+        'Fill in the form below as usual for this visit -- it will be saved under the same ID.',
     })
   }
 
@@ -825,15 +825,15 @@ export function InputScreen() {
       <CardContent className="p-4 sm:p-5">
         <p className="mb-1 text-sm font-medium">Been here before?</p>
         <p className="mb-3 text-xs text-muted-foreground">
-          Enter your Patient ID to pick up a past visit instead of starting
-          over. Don't have one? Just fill in the form below -- you'll get a
-          Patient ID automatically once you analyze.
+          Enter your ID to pick up a past visit instead of starting
+          over. Don't have one? Just fill in the form below -- you'll get an
+          ID automatically once you analyze.
         </p>
         <div className="flex flex-col gap-2 sm:flex-row">
           <Input
             value={lookupCode}
             onChange={(e) => setLookupCode(e.target.value)}
-            placeholder="e.g. PT-A3F9C2"
+            placeholder="e.g. ID-A3F9C2"
             className="h-10"
           />
           <Button
