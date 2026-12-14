@@ -51,7 +51,7 @@ const features = [
     icon: Pill,
     title: 'Medicine Explanation',
     description:
-      'Explains what each prescribed medicine does and how it relates to your diagnosis.',
+      'Review the medicines you enter and see whether reference explanations are available.',
   },
 ]
 
@@ -105,33 +105,33 @@ const benefits = [
     icon: Stethoscope,
     title: 'Clinically grounded',
     description:
-      'Every explanation states its confidence and reminds you to confirm with your doctor.',
+      'Live results show calibrated probabilities and where the model abstains.',
   },
 ]
 
 const privacyPoints = [
   {
     icon: Lock,
-    title: 'Encrypted by design',
+    title: 'Encrypted in transit',
     description:
-      'A production deployment would encrypt data in transit and at rest with strict access control.',
+      'The hosted demo uses HTTPS to connect to the private GPU service.',
   },
   {
     icon: EyeOff,
-    title: 'Nothing sold or shared',
+    title: 'Demo inputs only',
     description:
-      'Your medical information is never used for advertising or shared with third parties.',
+      'Use approved, non-sensitive images and text with the hosted demo.',
   },
   {
     icon: Server,
-    title: 'Demo runs locally',
+    title: 'Access-controlled analysis',
     description:
-      'This prototype uses fictional sample data only — nothing is stored on a server.',
+      'The fictional sample is open to everyone. Hosted GPU analysis requires a demo access code.',
   },
 ]
 
 function MarketingNav() {
-  const { navigate } = useApp()
+  const { navigate, openSample } = useApp()
   return (
     <header className="sticky top-0 z-50 border-b border-border/60 bg-background/70 backdrop-blur-xl">
       <div className="mx-auto flex h-16 w-full max-w-7xl items-center justify-between px-4 sm:px-6 lg:px-8">
@@ -166,7 +166,7 @@ function MarketingNav() {
           <Button
             variant="ghost"
             className="hidden h-10 px-4 sm:inline-flex"
-            onClick={() => navigate('report')}
+            onClick={openSample}
           >
             View sample
           </Button>
@@ -181,7 +181,7 @@ function MarketingNav() {
 }
 
 function Hero() {
-  const { navigate } = useApp()
+  const { navigate, openSample } = useApp()
   return (
     <section className="relative overflow-hidden">
       {/* Animated background */}
@@ -213,7 +213,7 @@ function Hero() {
             <Button
               variant="outline"
               className="h-12 px-6 text-base"
-              onClick={() => navigate('report')}
+              onClick={openSample}
             >
               View sample report
             </Button>
@@ -272,7 +272,7 @@ function Hero() {
                 </div>
                 <div>
                   <p className="text-xs font-semibold text-foreground">
-                    87% confidence
+                    Fictional sample · 87%
                   </p>
                   <p className="text-[10px] text-muted-foreground">
                     Mild finding detected
@@ -582,7 +582,7 @@ function FAQ() {
 }
 
 function FinalCTA() {
-  const { navigate } = useApp()
+  const { navigate, openSample } = useApp()
   return (
     <section className="py-20 sm:py-28">
       <div className="mx-auto w-full max-w-7xl px-4 sm:px-6 lg:px-8">
@@ -611,7 +611,7 @@ function FinalCTA() {
 }
 
 function Footer() {
-  const { navigate } = useApp()
+  const { navigate, openSample } = useApp()
   return (
     <footer className="border-t border-border/60 bg-background">
       <div className="mx-auto w-full max-w-7xl px-4 py-14 sm:px-6 lg:px-8">
@@ -637,7 +637,7 @@ function Footer() {
                 </li>
                 <li>
                   <button
-                    onClick={() => navigate('report')}
+                    onClick={openSample}
                     className="transition-colors hover:text-foreground"
                   >
                     Sample report
@@ -645,7 +645,7 @@ function Footer() {
                 </li>
                 <li>
                   <button
-                    onClick={() => navigate('qa')}
+                    onClick={() => navigate('input')}
                     className="transition-colors hover:text-foreground"
                   >
                     Ask questions
@@ -686,7 +686,7 @@ function Footer() {
         <div className="mt-12 border-t border-border pt-8">
           <p className="text-xs leading-relaxed text-muted-foreground">
             MedLumina is a Final Year Project demo. All reports, images,
-            medicines, and answers shown are fictional sample data and must not
+            medicines, and answers in the sample are fictional and must not
             be used for real medical decisions. Always consult a qualified
             healthcare professional.
           </p>

@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, useEffect } from 'react'
+import { useRef, useState, useEffect, type FormEvent } from 'react'
 import {
   UploadCloud,
   FileText,
@@ -14,8 +14,6 @@ import {
   CheckCircle2,
   ScanLine,
   ShieldCheck,
-  ChevronDown,
-  ChevronUp,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
@@ -25,18 +23,11 @@ import { Badge } from '@/components/ui/badge'
 import { PageHeader } from './page-header'
 import { useToast } from '@/components/ui/toast'
 import { useApp, type InputMode } from '@/lib/app-context'
-import {
-  runAnalysis,
-  startSession,
-  lookupPatient,
-  transcribeReport,
-  ApiError,
-  type PatientSessionSummary,
-} from '@/lib/api-client'
+import { ApiError, authorizeDemo, checkHealth, forgetAnalysis, runAnalysis, type ModelHealth } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import { normalizeXrayFile } from '@/lib/xray-file'
 
-type UploadPhase = 'idle' | 'converting' | 'uploading' | 'ready'
+type UploadPhase = 'idle' | 'converting' | 'ready'
 
 function SectionLabel({
   icon: Icon,
@@ -67,20 +58,6 @@ function SectionLabel({
   )
 }
 
-const xrayProcessingSteps = [
-  'Validating X-ray image',
-  'Detecting key regions',
-  'Analyzing opacity patterns',
-  'Writing plain-language report',
-]
-
-const prescriptionProcessingSteps = [
-  'Reading prescribed medicines',
-  'Identifying drug classes',
-  'Matching medicine purposes',
-  'Inferring likely condition',
-]
-
 const modeOptions: {
   id: InputMode
   title: string
@@ -90,7 +67,7 @@ const modeOptions: {
   {
     id: 'xray_report',
     title: 'X-ray + Doctor\u2019s Report',
-    description: 'Explain the findings from your existing report.',
+    description: 'Review the image analysis alongside your report.',
     icon: FileText,
   },
   {
@@ -102,424 +79,137 @@ const modeOptions: {
   {
     id: 'prescription_only',
     title: 'Prescription / Medicines Only',
-    description: 'Understand your medicines and likely condition.',
+    description: 'Review a list of the medicines you enter.',
     icon: Pill,
   },
 ]
 
-function ProcessingChecklist({
-  steps,
-  step,
-}: {
-  steps: string[]
-  step: number
-}) {
-  return (
-    <div className="w-full max-w-[240px] space-y-2">
-      {steps.map((s, i) => (
-        <div key={s} className="flex items-center gap-2 text-xs">
-          {i < step ? (
-            <CheckCircle2 className="size-4 shrink-0 text-primary" />
-          ) : i === step ? (
-            <Loader2 className="size-4 shrink-0 animate-spin text-primary" />
-          ) : (
-            <span className="size-4 shrink-0 rounded-full border border-border" />
-          )}
-          <span
-            className={cn(
-              'font-medium',
-              i <= step ? 'text-foreground' : 'text-muted-foreground',
-            )}
-          >
-            {s}
-          </span>
-        </div>
-      ))}
-    </div>
-  )
-}
-
-function AnalyzingOverlay({ steps, step }: { steps: string[]; step: number }) {
-  return (
-    <div className="absolute inset-0 z-10 flex flex-col items-center justify-center gap-4 rounded-2xl bg-background/85 backdrop-blur-sm">
-      <div className="relative flex size-16 items-center justify-center rounded-full border border-primary/30">
-        <span className="absolute inset-0 animate-ping rounded-full bg-primary/20" />
-        <ScanLine className="size-7 text-primary" />
-      </div>
-      <ProcessingChecklist steps={steps} step={step} />
-    </div>
-  )
-}
-
-function AnalyzingCard({ steps, step }: { steps: string[]; step: number }) {
-  return (
-    <Card>
-      <CardContent className="flex flex-col items-center gap-4 px-6 py-14">
-        <div className="relative flex size-16 items-center justify-center rounded-full border border-primary/30">
-          <span className="absolute inset-0 animate-ping rounded-full bg-primary/20" />
-          <Pill className="size-7 text-primary" />
-        </div>
-        <p className="text-sm font-semibold text-foreground">
-          Analyzing your prescription
-        </p>
-        <ProcessingChecklist steps={steps} step={step} />
-      </CardContent>
-    </Card>
-  )
-}
-
 export function InputScreen() {
-  const { navigate, setSession, session, setInputMode } = useApp()
+  const { navigate, setSession, session, setInputMode, openSample } = useApp()
   const { toast } = useToast()
-  const [lookupCode, setLookupCode] = useState('')
-  const [lookupResults, setLookupResults] = useState<PatientSessionSummary[] | null>(null)
-  const [lookupLoading, setLookupLoading] = useState(false)
-  const [lookupError, setLookupError] = useState<string | null>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
-
+  const analysisRequest = useRef<AbortController | null>(null)
+  const currentPreview = useRef<string | null>(null)
   const mode = session.inputMode
   const isPrescription = mode === 'prescription_only'
-
   const [phase, setPhase] = useState<UploadPhase>('idle')
-  const [progress, setProgress] = useState(0)
   const [dragging, setDragging] = useState(false)
   const [reportText, setReportText] = useState('')
-  const [transcribing, setTranscribing] = useState(false)
-  const reportImageInputRef = useRef<HTMLInputElement>(null)
   const [symptoms, setSymptoms] = useState('')
   const [medicines, setMedicines] = useState<string[]>([])
   const [medInput, setMedInput] = useState('')
   const [analyzing, setAnalyzing] = useState(false)
-  const [analyzeStep, setAnalyzeStep] = useState(0)
-  const [xrayOptionalOpen, setXrayOptionalOpen] = useState(false)
   const [imageFile, setImageFile] = useState<File | null>(null)
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [serviceError, setServiceError] = useState<string | null>(null)
+  const [health, setHealth] = useState<ModelHealth | null>(null)
+  const [needsAccess, setNeedsAccess] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const available = health?.ready ?? false
+  const maxImageBytes = health?.max_image_bytes ?? 20 * 1024 * 1024
+  const maxImageMiB = maxImageBytes / 1024 ** 2
 
-  const hasImage = phase === 'ready'
-  const hasReport = reportText.trim().length > 0
-  const processingSteps = isPrescription
-    ? prescriptionProcessingSteps
-    : xrayProcessingSteps
-  // Mode A needs both the image and the doctor's report; Mode B needs the
-  // image; Mode C needs at least one medicine -- EITHER already confirmed
-  // into the list, OR still sitting typed-but-unconfirmed in the input
-  // box. Confirmed live: a patient can type medicines and never notice
-  // they need to press Enter/click Add first, which left this button
-  // permanently disabled even with real text right there -- the button
-  // must match what analyze()'s safety net (below) actually accepts, or
-  // the safety net never gets a chance to run at all.
-  const canAnalyze = isPrescription
-    ? medicines.length > 0 || medInput.trim().length > 0
-    : mode === 'xray_report'
-      ? hasImage && hasReport
-      : hasImage
-
-  // Mode-specific helper text shown under the disabled Analyze button.
-  const helperText = isPrescription
-    ? 'Add at least one prescribed medicine to enable analysis.'
-    : mode === 'xray_report'
-      ? !hasImage
-        ? 'Add an X-ray image to enable analysis.'
-        : 'Add your doctor\u2019s report to enable analysis.'
-      : 'Add an X-ray image to enable analysis.'
-
-  // Takes the real File the patient picked or dropped, previews it locally,
-  // and plays a short progress animation before revealing it (the actual
-  // upload to the backend only happens later, when Analyze is clicked).
-  //
-  // Runs every file through normalizeXrayFile first (see lib/xray-file.ts)
-  // -- that's what converts a PDF or an iPhone HEIC photo into a plain
-  // JPEG/PNG Niha's backend can actually open, or rejects a genuinely
-  // unsupported format with a clear message instead of silently
-  // forwarding bytes her server can't read.
-  async function handleFile(file: File) {
-    if (phase !== 'idle') return
-
-    setPhase('converting')
-    let normalizedFile: File
-    try {
-      normalizedFile = await normalizeXrayFile(file)
-    } catch (err) {
-      setPhase('idle')
-      toast({
-        title: 'Could not use this file',
-        description: err instanceof Error ? err.message : 'Unknown error.',
-      })
-      return
-    }
-
-    setImageFile(normalizedFile)
-    setPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev)
-      return URL.createObjectURL(normalizedFile)
+  useEffect(() => {
+    const controller = new AbortController()
+    checkHealth(controller.signal).then((status) => {
+      setHealth(status)
+      setNeedsAccess(false)
+      setServiceError(status.ready ? null : 'The GPU is starting.')
+    }).catch((error: Error) => {
+      if (!controller.signal.aborted) {
+        setHealth(null)
+        setNeedsAccess(error instanceof ApiError && error.code === 'DEMO_ACCESS_REQUIRED')
+        setServiceError(error.message)
+      }
     })
-    setPhase('uploading')
-    setProgress(0)
+    return () => controller.abort()
+  }, [retry])
+
+  useEffect(() => () => {
+    analysisRequest.current?.abort()
+    if (currentPreview.current) URL.revokeObjectURL(currentPreview.current)
+  }, [])
+
+  const pendingMedicines = medInput.split(',').map((value) => value.trim()).filter(Boolean)
+  const canAnalyze = available && (isPrescription
+    ? medicines.length > 0 || pendingMedicines.length > 0
+    : phase === 'ready' && (mode === 'xray_only' || reportText.trim().length > 0))
+
+  async function unlockDemo(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (signingIn) return
+    const form = event.currentTarget
+    const code = String(new FormData(form).get('code') ?? '').trim()
+    form.reset()
+    setSigningIn(true)
+    setServiceError(null)
+    try {
+      await authorizeDemo(code)
+      setNeedsAccess(false)
+      setRetry((value) => value + 1)
+    } catch (error) {
+      setServiceError(error instanceof Error ? error.message : 'The demo could not sign you in.')
+    } finally {
+      setSigningIn(false)
+    }
+  }
+
+  async function handleFile(file: File) {
+    if (!available || phase !== 'idle') return
+    setPhase('converting')
+    setErrorMessage(null)
+    try {
+      const normalized = await normalizeXrayFile(file)
+      if (!normalized.size || normalized.size > maxImageBytes) {
+        throw new Error(`The prepared image must be between 1 byte and ${maxImageMiB} MiB.`)
+      }
+      currentPreview.current = URL.createObjectURL(normalized)
+      setPreviewUrl(currentPreview.current)
+      setImageFile(normalized)
+      setPhase('ready')
+    } catch (error) {
+      setPhase('idle')
+      toast({ title: 'Could not use this file', description: error instanceof Error ? error.message : 'Please select another image.' })
+    }
   }
 
   function removeImage() {
-    setPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev)
-      return null
-    })
+    if (currentPreview.current) URL.revokeObjectURL(currentPreview.current)
+    currentPreview.current = null
+    setPreviewUrl(null)
     setImageFile(null)
     setPhase('idle')
-    setProgress(0)
-  }
-
-  useEffect(() => {
-    if (phase !== 'uploading') return
-    const timer = setInterval(() => {
-      setProgress((p) => {
-        if (p >= 100) {
-          clearInterval(timer)
-          setPhase('ready')
-          return 100
-        }
-        return p + 8
-      })
-    }, 60)
-    return () => clearInterval(timer)
-  }, [phase])
-
-  // Advance the fake processing checklist while analyzing.
-  useEffect(() => {
-    if (!analyzing) return
-    const timer = setInterval(() => {
-      setAnalyzeStep((s) => Math.min(s + 1, processingSteps.length - 1))
-    }, 550)
-    return () => clearInterval(timer)
-  }, [analyzing, processingSteps.length])
-
-  // Sends a photo of a handwritten report for transcription. Deliberately
-  // APPENDS to (or fills, if empty) reportText rather than auto-submitting
-  // anything -- OCR on messy handwriting is never perfect, especially for
-  // medical terminology, so the patient/doctor always gets to review and
-  // correct the extracted text before it's ever used to answer real
-  // questions. This does NOT touch the X-ray image upload above (that's
-  // Niha's separate real-analysis backend) -- this is a distinct upload
-  // for a distinct purpose: turning a photo of handwriting into editable
-  // text for Module 4.
-  async function handleReportImageUpload(file: File) {
-    setTranscribing(true)
-    try {
-      const result = await transcribeReport(file)
-      if (!result.found_text) {
-        toast({
-          title: 'No readable text found',
-          description: 'Could not find any handwritten text in that photo -- try a clearer photo, or type the report manually.',
-        })
-        return
-      }
-      // Replaces, not appends -- confirmed live that appending caused two
-      // separate full report transcriptions to stack in the same box
-      // across two upload attempts, which read as one broken, confusing
-      // document rather than either being a clean result. A patient
-      // re-uploading a clearer photo expects that to REPLACE the
-      // previous attempt, not pile on top of it.
-      setReportText(result.extracted_text)
-      const hasUncertainMarkers = /\[UNCERTAIN:|\[illegible\]/.test(result.extracted_text)
-      toast({
-        title: hasUncertainMarkers ? 'Some parts couldn\u2019t be read confidently' : 'Text extracted -- please review it',
-        description: hasUncertainMarkers
-          ? 'Look for [UNCERTAIN: ...] or [illegible] in the report below -- those specific medicine names or dosages weren\u2019t clear from the photo. If you can\u2019t read them yourself either, confirm with your doctor or pharmacist before relying on this.'
-          : 'Handwriting recognition isn\u2019t perfect, especially for medicine names and dosages. If you can\u2019t verify these against the original yourself, it\u2019s worth confirming with your doctor or pharmacist before relying on this.',
-      })
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Unknown error.'
-      toast({
-        title: 'Could not read this image',
-        description: `Is module4_api.py running? (${message})`,
-      })
-    } finally {
-      setTranscribing(false)
-      if (reportImageInputRef.current) reportImageInputRef.current.value = ''
-    }
   }
 
   function addMedicine() {
-    // Splits on commas -- a patient typing "Paracetamol, amoxilin, brufen"
-    // in one go expects three separate medicines, not one blob string.
-    const entries = medInput
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0)
-    if (entries.length > 0) {
-      setMedicines((prev) => [
-        ...prev,
-        ...entries.filter((e) => !prev.includes(e)),
-      ])
-    }
+    setMedicines((previous) => [...new Set([...previous, ...pendingMedicines])].slice(0, 30))
     setMedInput('')
   }
 
   async function analyze() {
+    if (!canAnalyze || analysisRequest.current) return
+    const controller = new AbortController()
+    analysisRequest.current = controller
     setAnalyzing(true)
-    setAnalyzeStep(0)
     setErrorMessage(null)
-    setSession({ reportText, symptoms, medicines, hasImage })
-
-    // Safety net: fold in any medicine text still sitting unconfirmed in
-    // the input box, so clicking Analyze directly (without pressing Enter
-    // or the Add button first) never silently drops it. Also splits on
-    // commas -- confirmed live, a patient typed "Paracetamol, amoxilin,
-    // brufen" as one comma-separated entry expecting it to work like three
-    // separate medicines, not one blob string sent to the backend.
-    const pendingEntries = medInput
-      .split(',')
-      .map((s) => s.trim())
-      .filter((s) => s.length > 0 && !medicines.includes(s))
-    const finalMedicines = [...medicines, ...pendingEntries]
-
-    // Module 4 (RAG Q&A) session -- an entirely separate backend from the
-    // image-analysis one below, doesn't need an image at all, just the
-    // text data. Runs for EVERY mode, including prescription-only (which
-    // otherwise has no real backend wired up at all), so the Ask
-    // Questions screen has something real to talk to regardless of what
-    // happens with image analysis. Failure here is non-fatal and silent
-    // by design -- if Module 4's backend isn't reachable, the patient can
-    // still see their image analysis (if that part succeeds); they just
-    // won't be able to ask follow-up questions until it's back up.
-    //
-    // IMPORTANT: confirmed live that a fully-silent failure here was
-    // actively confusing -- a patient could go through the entire
-    // prescription-only flow correctly, see nothing wrong, and only
-    // discover Module 4 never actually started two screens later on the
-    // Ask Questions page, with zero context about why. Returns
-    // success/failure now so the caller can react appropriately, and
-    // ALWAYS shows a visible toast on failure -- silence was the actual
-    // bug, not a reasonable design choice.
-    //
-    // reportTextForModule4/topFindingForModule4 are passed in rather than
-    // closed over, because this used to run BEFORE Niha's X-ray analysis
-    // even started -- meaning her model's real output (findings,
-    // report_text) never reached Module 4 at all, even when her model
-    // worked perfectly. Confirmed by reading the actual call order: this
-    // function was called, THEN runAnalysis() ran afterward and its
-    // result was only ever written to session state for display, never
-    // sent here. Fixed by running analysis FIRST (for image modes) and
-    // folding its real output into what gets sent below.
-    async function startModule4Session(
-      reportTextForModule4: string,
-      topFindingForModule4: string,
-    ): Promise<boolean> {
-      try {
-        const result = await startSession({
-          doctor_report: reportTextForModule4,
-          xray_findings: topFindingForModule4 ? { primary_finding: topFindingForModule4 } : {},
-          prescribed_medicines: finalMedicines,
-          symptoms: symptoms.trim() || undefined,
-          patient_code: session.patientCode || undefined,
-        })
-        setSession({ sessionId: result.session_id, patientCode: result.patient_code })
-        if (result.patient_code && result.patient_code !== session.patientCode) {
-          toast({
-            title: `Your Patient ID: ${result.patient_code}`,
-            description:
-              'Save this ID to access this visit again later -- you\u2019ll need it, there\u2019s no other way to look it up.',
-          })
-        }
-        return true
-      } catch (err) {
-        const message = err instanceof Error ? err.message : 'Unknown error.'
-        toast({
-          title: 'Could not start the Q&A session',
-          description: `Is module4_api.py running? (${message})`,
-        })
-        return false
-      }
-    }
-
-    // Prescription-only has no image-analysis backend wired up yet —
-    // Module 2/5 only handle X-ray images, and the medicine/condition-
-    // inference module (3/6) wasn't part of what was uploaded, so that
-    // part stays on demo data for now. Module 4 (Q&A) is the ONLY real
-    // backend this mode has -- if it fails, nothing worked, so don't
-    // navigate onward pretending it did (confirmed live: doing that sent
-    // a patient to a confusing dead-end "No active session" screen with
-    // no explanation).
-    if (isPrescription) {
-      const started = await startModule4Session(reportText, '')
-      if (!started) {
-        setAnalyzing(false)
-        setErrorMessage(
-          'Could not start your session -- please check the backend is running and try again.',
-        )
-        return
-      }
-      setTimeout(() => {
-        setAnalyzing(false)
-        setSession({ analyzed: true, medicines: finalMedicines })
-        navigate('report')
-      }, 2400)
-      return
-    }
-
-    if (!imageFile) {
-      setAnalyzing(false)
-      return
-    }
-
-    // Run Niha's real X-ray analysis FIRST -- Module 4 needs its output,
-    // not just whatever the patient manually typed.
+    const oldCase = session.analysisResult?.case_id
+    if (oldCase) void forgetAnalysis(oldCase)
+    setSession({ analyzed: false, sample: false, analysisResult: null, reportText: '', medicines: [], symptoms: '' })
     try {
-      const result = await runAnalysis({
-        image: imageFile,
-        reportText: mode === 'xray_report' ? reportText : undefined,
-      })
-
-      // Build the REAL text Module 4 should explain: her model's own
-      // generated report_text, plus a plain-language line for any
-      // finding it flagged as actually present (>50% probability -- an
-      // honest threshold choice, not tuned/cherry-picked; below 50% the
-      // model itself is saying "more likely absent than present").
-      const positiveFindings = Object.entries(result.findings ?? {})
-        .filter(([, f]) => (f.positive_prob ?? f.probability ?? 0) > 0.5)
-        .sort(
-          ([, a], [, b]) =>
-            (b.positive_prob ?? b.probability ?? 0) - (a.positive_prob ?? a.probability ?? 0),
-        )
-
-      const findingsLine = positiveFindings.length
-        ? `X-ray analysis detected: ${positiveFindings
-            .map(
-              ([disease, f]) =>
-                `${disease} (${Math.round((f.positive_prob ?? f.probability ?? 0) * 100)}% confidence)`,
-            )
-            .join(', ')}.`
-        : ''
-
-      const combinedReportText = [result.report_text, findingsLine, reportText.trim()]
-        .filter((part) => part && part.trim().length > 0)
-        .join('\n\n')
-
-      const topFinding = positiveFindings[0]?.[0] ?? ''
-
-      await startModule4Session(combinedReportText, topFinding)
-
+      const result = isPrescription ? null : await runAnalysis(imageFile!, controller.signal)
+      if (controller.signal.aborted) return
       setSession({
-        analyzed: true,
-        analysisResult: result,
-        analysisError: null,
-        imagePreviewUrl: previewUrl,
-        medicines: finalMedicines,
+        analyzed: true, analysisResult: result, reportText: mode === 'xray_report' ? reportText.trim() : '',
+        medicines: [...new Set([...medicines, ...pendingMedicines])].slice(0, 30), symptoms: symptoms.trim(),
       })
-      setAnalyzing(false)
       navigate('report')
-    } catch (err) {
-      setAnalyzing(false)
-      const message = err instanceof Error ? err.message : 'Analysis failed. Please try again.'
-      setErrorMessage(message)
-      setSession({ analysisError: message })
-
-      // Her model failing shouldn't take Module 4 down with it -- start a
-      // session with whatever the patient manually typed, if anything, so
-      // Ask Questions still has SOMETHING real to work with rather than
-      // being completely dead because a different backend was down.
-      if (reportText.trim()) {
-        await startModule4Session(reportText, '')
-      }
+    } catch (error) {
+      if (!controller.signal.aborted) setErrorMessage(error instanceof Error ? error.message : 'Analysis failed.')
+    } finally {
+      analysisRequest.current = null
+      if (!controller.signal.aborted) setAnalyzing(false)
     }
   }
 
@@ -530,6 +220,7 @@ export function InputScreen() {
       <input
         ref={fileInputRef}
         type="file"
+        aria-label="Chest X-ray file"
         accept="image/*,application/pdf"
         className="sr-only"
         onChange={(e) => {
@@ -573,7 +264,7 @@ export function InputScreen() {
             {dragging ? 'Drop to upload' : 'Drag & drop your X-ray here'}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            or click to browse — any photo format or PDF, up to 20MB
+            or click to browse — JPEG, PNG, WebP, HEIC or PDF, up to {maxImageMiB} MiB
           </p>
           <span className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border bg-background/50 px-3 py-1 text-xs font-medium text-muted-foreground">
             <ShieldCheck className="size-3.5 text-primary" />
@@ -593,37 +284,20 @@ export function InputScreen() {
         </div>
       )}
 
-      {phase === 'uploading' && (
-        <div className="flex flex-col items-center justify-center rounded-2xl border-2 border-dashed border-primary/40 bg-card px-6 py-16">
-          <div className="flex size-16 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-            <Loader2 className="size-8 animate-spin" />
-          </div>
-          <p className="mt-5 text-sm font-semibold text-foreground">
-            Uploading {imageFile?.name ?? 'image'}
-          </p>
-          <div className="mt-3 h-2 w-full max-w-xs overflow-hidden rounded-full bg-muted">
-            <div
-              className="h-full rounded-full bg-primary transition-all duration-100"
-              style={{ width: `${progress}%` }}
-            />
-          </div>
-          <p className="mt-2 text-xs font-medium text-muted-foreground">
-            {progress}%
-          </p>
-        </div>
-      )}
-
       {phase === 'ready' && (
         <Card className="overflow-hidden">
           <div className="relative aspect-square w-full bg-neutral-950">
             {analyzing && !isPrescription && (
-              <AnalyzingOverlay steps={processingSteps} step={analyzeStep} />
+              <div role="status" className="absolute inset-0 z-10 grid place-content-center gap-3 rounded-xl bg-background/85 text-center">
+                <Loader2 className="mx-auto size-8 animate-spin text-primary" />
+                Running the trained model on the GPU
+              </div>
             )}
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={previewUrl ?? '/chest-xray.png'}
+              src={previewUrl ?? undefined}
               alt="Uploaded chest X-ray preview"
-              className="size-full object-cover"
+              className="size-full object-contain"
             />
             {!analyzing && (
               <Badge
@@ -671,6 +345,9 @@ export function InputScreen() {
       />
       <div className="flex gap-2">
         <Input
+          spellCheck={false}
+          autoComplete="off"
+          maxLength={300}
           value={medInput}
           onChange={(e) => setMedInput(e.target.value)}
           onKeyDown={(e) => {
@@ -729,6 +406,8 @@ export function InputScreen() {
         optional
       />
       <Textarea
+        spellCheck={false}
+        maxLength={1000}
         value={symptoms}
         onChange={(e) => setSymptoms(e.target.value)}
         placeholder="e.g. persistent cough, mild fever, tightness in chest..."
@@ -739,142 +418,6 @@ export function InputScreen() {
 
   const activeOption = modeOptions.find((o) => o.id === mode)
 
-  function checkPastVisits() {
-    const trimmed = lookupCode.trim()
-    if (!trimmed) return
-    setLookupLoading(true)
-    setLookupError(null)
-    setLookupResults(null)
-    lookupPatient(trimmed)
-      .then((result) => setLookupResults(result.sessions))
-      .catch((err: unknown) => {
-        if (err instanceof ApiError && err.status === 404) {
-          setLookupError("That Patient ID wasn't found. Double-check it and try again.")
-        } else {
-          setLookupError(
-            err instanceof Error ? err.message : 'Could not check for past visits.',
-          )
-        }
-        setLookupResults(null)
-      })
-      .finally(() => setLookupLoading(false))
-  }
-
-  function resumeSession(sessionId: string) {
-    setSession({
-      sessionId,
-      analyzed: true,
-      patientCode: lookupCode.trim().toUpperCase(),
-    })
-    navigate('qa')
-  }
-
-  // NEW: the upload flow already supports starting a fresh session linked
-  // to an EXISTING patient -- startModule4Session() above already reads
-  // session.patientCode and sends it as patient_code, and the backend
-  // (module4_api.py's /session/start) already links a new session to the
-  // existing patient rather than creating a new one when patient_code
-  // matches a real, already-registered patient. What was missing was any
-  // UI action that actually SETS session.patientCode without also jumping
-  // straight to an old chat -- resumeSession() above does the latter,
-  // which is a different, deliberate action (continue a past visit).
-  // This is the other, previously-unreachable path: stay on this
-  // upload screen, with the patient code attached, so the user can go
-  // through the normal upload -> analyze flow for a genuinely NEW visit
-  // that still gets linked back to the same patient record.
-  function startNewVisitForPatient() {
-    const trimmed = lookupCode.trim().toUpperCase()
-    setSession({ patientCode: trimmed, sessionId: null, analyzed: false })
-    toast({
-      title: `New visit linked to ${trimmed}`,
-      description:
-        'Fill in the form below as usual for this visit -- it will be saved under the same Patient ID.',
-    })
-  }
-
-  const returningPatientCard = (
-    <Card className="mb-6 border-primary/20 bg-primary/[0.03]">
-      <CardContent className="p-4 sm:p-5">
-        <p className="mb-1 text-sm font-medium">Been here before?</p>
-        <p className="mb-3 text-xs text-muted-foreground">
-          Enter your Patient ID to pick up a past visit instead of starting
-          over. Don't have one? Just fill in the form below -- you'll get a
-          Patient ID automatically once you analyze.
-        </p>
-        <div className="flex flex-col gap-2 sm:flex-row">
-          <Input
-            value={lookupCode}
-            onChange={(e) => setLookupCode(e.target.value)}
-            placeholder="e.g. PT-A3F9C2"
-            className="h-10"
-          />
-          <Button
-            variant="outline"
-            className="h-10 shrink-0"
-            disabled={!lookupCode.trim() || lookupLoading}
-            onClick={checkPastVisits}
-          >
-            {lookupLoading ? 'Checking...' : 'Check for past visits'}
-          </Button>
-        </div>
-
-        {lookupError && (
-          <p className="mt-2 text-xs text-destructive">{lookupError}</p>
-        )}
-
-        {lookupResults && lookupResults.length === 0 && (
-          <p className="mt-2 text-xs text-muted-foreground">
-            No past visits found for that ID.
-          </p>
-        )}
-
-        {lookupResults && lookupResults.length > 0 && (
-          <div className="mt-3 space-y-1.5">
-            {lookupResults.map((s) => (
-              <button
-                key={s.session_id}
-                type="button"
-                onClick={() => resumeSession(s.session_id)}
-                className="flex w-full items-center justify-between rounded-lg border border-border bg-card px-3 py-2 text-left text-sm transition-colors hover:border-primary/40 hover:bg-primary/5"
-              >
-                <span>
-                  Visit from{' '}
-                  {new Date(s.created_at).toLocaleString(undefined, {
-                    year: 'numeric',
-                    month: 'short',
-                    day: 'numeric',
-                    hour: 'numeric',
-                    minute: '2-digit',
-                  })}
-                </span>
-                <span className="text-xs text-muted-foreground">
-                  Continue &rarr;
-                </span>
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Shown after ANY successful lookup (patient code found), whether
-            they have 0 or more past visits -- this is the "start a genuinely
-            new visit, still linked to this same patient" action, distinct
-            from resuming one of the visits listed above. */}
-        {lookupResults !== null && !lookupError && (
-          <div className="mt-3">
-            <Button
-              type="button"
-              variant="secondary"
-              className="h-9 w-full sm:w-auto"
-              onClick={startNewVisitForPatient}
-            >
-              + Start a new visit for this patient
-            </Button>
-          </div>
-        )}
-      </CardContent>
-    </Card>
-  )
-
   return (
     <div>
       <PageHeader
@@ -882,13 +425,41 @@ export function InputScreen() {
         title={isPrescription ? 'Upload your prescription' : 'Upload your X-ray'}
         description={
           isPrescription
-            ? 'Add the medicines you were prescribed and we\u2019ll explain what each one does and the likely condition behind them. Symptoms are optional.'
+            ? 'Enter only the medicines you were prescribed. Symptoms are optional.'
             : 'Choose how you want MedLumina to help, then add your details. We\u2019ll explain whatever you provide.'
         }
         showModeSwitcher={false}
       />
 
-      {returningPatientCard}
+      {!available && (
+        <Card>
+          <CardContent className="space-y-3 p-5">
+            <p role="status">{serviceError ?? (needsAccess ? 'Sign in to the hosted demo.' : 'Checking the GPU service…')}</p>
+            {needsAccess && (
+              <form method="post" onSubmit={unlockDemo} className="space-y-3">
+                <p className="text-sm text-muted-foreground">Use only approved, non-sensitive demo materials.</p>
+                <label htmlFor="demo-access-code" className="block text-sm font-medium">Demo access code</label>
+                <Input id="demo-access-code" name="code" type="password" maxLength={128} required autoComplete="off" />
+                <Button type="submit" disabled={signingIn}>{signingIn ? 'Signing in…' : 'Unlock live demo'}</Button>
+              </form>
+            )}
+            <div className="flex gap-3">
+              {!needsAccess && (
+                <Button variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry connection</Button>
+              )}
+              <Button onClick={openSample}>View fictional sample</Button>
+            </div>
+          </CardContent>
+        </Card>
+      )}
+
+      {available && <fieldset disabled={analyzing || phase === 'converting'} className="min-w-0">
+
+      {health?.demo_only && (
+        <p className="mb-5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+          Use approved, non-sensitive demo files and text only. This site sends them through Vercel to the cluster.
+        </p>
+      )}
 
       {/* Input mode selector */}
       <div className="mb-8">
@@ -904,13 +475,9 @@ export function InputScreen() {
                 key={opt.id}
                 type="button"
                 onClick={() => {
-                  // Confirmed live: switching modes without clearing
-                  // fields let a doctor's report typed while testing a
-                  // different mode silently carry into a Prescription-
-                  // only submission, where that field isn't even shown
-                  // -- both in the opening message wording AND in what
-                  // actually got sent to the backend. Every mode switch
-                  // now starts genuinely clean.
+                  if (active) return
+                  removeImage()
+                  setErrorMessage(null)
                   setReportText('')
                   setSymptoms('')
                   setMedicines([])
@@ -951,40 +518,7 @@ export function InputScreen() {
         {/* Left / primary column */}
         <div className="lg:col-span-5">
           <div className="space-y-6 lg:sticky lg:top-8">
-            {isPrescription ? (
-              analyzing ? (
-                <AnalyzingCard steps={processingSteps} step={analyzeStep} />
-              ) : (
-                <>
-                  {medicinesField}
-
-                  {/* Optional X-ray add-on for patients who also have one. */}
-                  <div className="rounded-2xl border border-border bg-card/60 p-4">
-                    <button
-                      type="button"
-                      onClick={() => setXrayOptionalOpen((v) => !v)}
-                      className="flex w-full items-center justify-between gap-2 text-left"
-                    >
-                      <span className="flex items-center gap-2 text-sm font-medium text-foreground">
-                        <ImageIcon className="size-4 text-primary" />
-                        Have an X-ray too? Add it
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] font-medium text-muted-foreground">
-                          Optional
-                        </span>
-                      </span>
-                      {xrayOptionalOpen ? (
-                        <ChevronUp className="size-4 text-muted-foreground" />
-                      ) : (
-                        <ChevronDown className="size-4 text-muted-foreground" />
-                      )}
-                    </button>
-                    {xrayOptionalOpen && (
-                      <div className="mt-4">{xrayUploader}</div>
-                    )}
-                  </div>
-                </>
-              )
-            ) : (
+            {isPrescription ? medicinesField : (
               <>
                 <SectionLabel icon={ImageIcon} title="X-ray Image" required />
                 {xrayUploader}
@@ -999,46 +533,16 @@ export function InputScreen() {
             <div>
               <SectionLabel icon={FileText} title="Doctor's Report" required />
               <Textarea
+                spellCheck={false}
+                maxLength={12000}
+                aria-label="Doctor’s report"
                 value={reportText}
                 onChange={(e) => setReportText(e.target.value)}
                 placeholder="Paste or type the text from your radiology report here..."
                 className="min-h-32"
               />
-              <div className="mt-2 flex items-center gap-2">
-                <input
-                  ref={reportImageInputRef}
-                  type="file"
-                  accept="image/*,application/pdf"
-                  className="hidden"
-                  onChange={(e) => {
-                    const file = e.target.files?.[0]
-                    if (file) handleReportImageUpload(file)
-                  }}
-                />
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  className="h-8 text-xs"
-                  disabled={transcribing}
-                  onClick={() => reportImageInputRef.current?.click()}
-                >
-                  {transcribing ? (
-                    <>
-                      <Loader2 className="size-3.5 animate-spin" /> Reading handwriting twice to cross-check...
-                    </>
-                  ) : (
-                    <>
-                      <ScanLine className="size-3.5" /> Or upload a photo/PDF of the report
-                    </>
-                  )}
-                </Button>
-              </div>
               <p className="mt-1.5 text-xs text-muted-foreground">
-                We&apos;ll translate your doctor&apos;s findings into plain
-                language rather than diagnosing from scratch. Extracted text
-                from a photo always needs your review before analyzing --
-                handwriting recognition isn&apos;t perfect.
+                Paste authorized text. Report image transcription and past-visit lookup are unavailable in this demo.
               </p>
             </div>
           )}
@@ -1062,7 +566,7 @@ export function InputScreen() {
 
           <div className="sticky bottom-20 lg:bottom-6">
             {errorMessage && (
-              <div className="mb-3 rounded-xl border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-400">
+              <div role="alert" className="mb-3 rounded-xl border border-red-500/30 bg-red-500/5 p-3 text-sm text-red-400">
                 {errorMessage}
               </div>
             )}
@@ -1081,7 +585,7 @@ export function InputScreen() {
               ) : (
                 <>
                   <Sparkles className="size-5" />
-                  {isPrescription ? 'Analyze Prescription' : 'Analyze X-ray'}
+                  {isPrescription ? 'Review entered medicines' : 'Analyze X-ray'}
                 </>
               )}
             </Button>
@@ -1096,7 +600,9 @@ export function InputScreen() {
         </div>
       </div>
 
-      {activeOption && (
+      </fieldset>}
+
+      {available && activeOption && (
         <p className="sr-only">Selected input mode: {activeOption.title}</p>
       )}
     </div>

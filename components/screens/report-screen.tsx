@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import {
   ScanEye,
   Lightbulb,
@@ -26,7 +26,8 @@ import { PageHeader } from './page-header'
 import { RealMedicineItem } from './medicine-screen'
 import { useApp } from '@/lib/app-context'
 import { mockReport, reportTimeline } from '@/lib/mock-data'
-import { mapAnalysisToReport } from '@/lib/report-mapper'
+import { statusLabels, type AnalysisResult, type Performance } from '@/lib/analysis-types'
+import { getPerformance, summarizeReport } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 
 function StatCard({
@@ -156,7 +157,7 @@ function PrescriptionInsight() {
     <div>
       <PageHeader
         eyebrow={stepEyebrow('report')}
-        title="Medicine & Condition Insight"
+        title="Entered medicines"
         description="Here are the medicines you entered for this session."
       />
 
@@ -181,40 +182,12 @@ function PrescriptionInsight() {
           )}
         </div>
 
-        {/* Condition inference -- paused, not available */}
-        <div className="space-y-4 lg:col-span-5">
-          <Card className="border-border bg-muted/20">
-            <CardContent className="flex gap-3 p-6">
-              <Sparkles className="mt-0.5 size-5 shrink-0 text-muted-foreground" />
-              <div>
-                <p className="text-sm font-semibold text-foreground">
-                  Condition inference isn&apos;t available yet
-                </p>
-                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                  Inferring a possible condition purely from a medicine list is
-                  still under review to make sure it&apos;s done in a
-                  methodologically sound way. This section will be enabled
-                  once that review is complete.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-
-          <Card className="border-amber-500/25 bg-amber-500/5">
-            <CardContent className="flex gap-3 p-5">
-              <ShieldAlert className="mt-0.5 size-5 shrink-0 text-amber-400" />
-              <div>
-                <p className="text-sm font-semibold text-foreground">
-                  This is not a diagnosis
-                </p>
-                <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-                  Nothing on this page should be treated as a diagnosis. Any
-                  condition information must come from a doctor.
-                </p>
-              </div>
-            </CardContent>
-          </Card>
-        </div>
+        <Card className="lg:col-span-5">
+          <CardContent className="p-6">
+            <h2 className="font-semibold">Medicine explanations unavailable</h2>
+            <p className="mt-2 text-sm text-muted-foreground">This demo has no verified medicine reference. The list contains the names you entered.</p>
+          </CardContent>
+        </Card>
       </div>
 
       <div className="mt-8 flex flex-col gap-3 sm:flex-row">
@@ -235,18 +208,10 @@ function PrescriptionInsight() {
   )
 }
 
-export function ReportScreen() {
-  const { navigate, session, stepEyebrow } = useApp()
-  const mode = session.inputMode
-
-  if (mode === 'prescription_only') {
-    return <PrescriptionInsight />
-  }
-
-  // Falls back to mock data if analysis hasn't actually run yet (e.g. the
-  // patient navigated here directly) so this screen never crashes.
-  const report = session.analysisResult ? mapAnalysisToReport(session.analysisResult) : mockReport
-  const isReportMode = mode === 'xray_report'
+function SampleReport() {
+  const { navigate, stepEyebrow } = useApp()
+  const report = mockReport
+  const isReportMode = false
 
   return (
     <div>
@@ -456,4 +421,145 @@ export function ReportScreen() {
       </div>
     </div>
   )
+}
+
+function EnteredReport({ report }: { report: string }) {
+  const [terms, setTerms] = useState<Awaited<ReturnType<typeof summarizeReport>>['terms'] | null>(null)
+  const [error, setError] = useState(false)
+
+  useEffect(() => {
+    const controller = new AbortController()
+    summarizeReport(report, controller.signal).then(({ terms: entries }) => setTerms(entries)).catch(() => {
+      if (!controller.signal.aborted) setError(true)
+    })
+    return () => controller.abort()
+  }, [report])
+
+  return (
+    <Card>
+      <CardContent className="space-y-3 p-5">
+        <h3 className="font-semibold">Doctor’s report as entered</h3>
+        <p className="whitespace-pre-wrap break-words text-sm">{report}</p>
+        <h4 className="text-sm font-semibold">Terms recognized in your report</h4>
+        {terms?.length ? (
+          <dl className="space-y-3 text-sm">
+            {terms.map((term) => (
+              <div key={term.name}>
+                <dt className="font-semibold">{term.name} <span className="font-normal text-muted-foreground">· {term.status}</span></dt>
+                <dd className="text-muted-foreground">Meaning of the term: {term.meaning}.</dd>
+                <dd className="break-words">“{term.excerpt}”</dd>
+              </div>
+            ))}
+          </dl>
+        ) : (
+          <p role="status" className="text-sm text-muted-foreground">
+            {error ? 'Term explanation unavailable.' : terms ? 'No terms in the supported glossary were recognized.' : 'Reading report terms…'}
+          </p>
+        )}
+      </CardContent>
+    </Card>
+  )
+}
+
+function LiveReport({ result }: { result: AnalysisResult }) {
+  const { navigate, stepEyebrow, session } = useApp()
+  const [performance, setPerformance] = useState<Performance | null>(null)
+  const [performanceError, setPerformanceError] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    getPerformance(controller.signal).then(setPerformance).catch(() => {
+      if (!controller.signal.aborted) setPerformanceError(true)
+    })
+    return () => controller.abort()
+  }, [])
+
+  const flagged = result.findings.filter((finding) => finding.status === 'present')
+  const calibrated = result.findings.filter((finding) => finding.probability !== null)
+  const possible = calibrated.filter((finding) => finding.status === 'possible')
+  const ordered = [...calibrated, ...result.findings.filter((finding) => finding.probability === null)]
+
+  return (
+    <div>
+      <PageHeader eyebrow={stepEyebrow('report')} title="Your AI Image Analysis"
+        description={result.limitations} />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="space-y-6 lg:col-span-8">
+          <Card className="bg-gradient-to-br from-primary/10 via-card to-card">
+            <CardContent className="space-y-3 p-6">
+              <Badge variant="secondary">{result.model}</Badge>
+              <h2 className="text-xl font-bold">
+                {flagged.length ? flagged.map((finding) => finding.name).join(', ') : 'No supported finding flagged'}
+              </h2>
+              <p className="text-sm leading-relaxed text-muted-foreground">{result.summary}</p>
+            </CardContent>
+          </Card>
+          {session.reportText && <EnteredReport report={session.reportText} />}
+          <div>
+            <h3 className="mb-3 flex items-center gap-2 font-bold">
+              <ClipboardList className="size-5 text-primary" /> Model findings
+            </h3>
+            <div className="space-y-2.5">
+              {ordered.map((finding) => (
+                <details key={finding.id} className="rounded-xl border border-border bg-card p-4">
+                  <summary className="flex cursor-pointer flex-wrap items-center justify-between gap-2">
+                    <span className="font-semibold">
+                      {finding.name}
+                      {finding.probability !== null && (
+                        <span className="ml-2 text-sm font-normal text-muted-foreground">
+                          {(finding.probability * 100).toFixed(1)}% calibrated
+                        </span>
+                      )}
+                    </span>
+                    <Badge variant={finding.status === 'present' || finding.status === 'possible' ? 'warning' : 'secondary'}>
+                      {statusLabels[finding.status]}
+                    </Badge>
+                  </summary>
+                  <p className="mt-3 text-sm text-muted-foreground">{finding.reason}</p>
+                  {finding.present_threshold !== null && finding.possible_threshold !== null && (
+                    <p className="mt-1 text-sm text-muted-foreground">
+                      Lower threshold {(finding.possible_threshold * 100).toFixed(1)}% · Reporting threshold {(finding.present_threshold * 100).toFixed(1)}%
+                    </p>
+                  )}
+                  <p className="mt-1 text-xs text-muted-foreground">
+                    Frozen BioViL-T prompt cosine similarity · Positive {finding.prompt_similarity.positive.toFixed(3)} · Negative {finding.prompt_similarity.negative.toFixed(3)}
+                  </p>
+                </details>
+              ))}
+            </div>
+          </div>
+        </div>
+        <div className="space-y-4 lg:col-span-4">
+          <StatCard icon={ShieldCheck} label="Calibrated findings" value={`${calibrated.length} of ${result.findings.length}`} />
+          <StatCard icon={Activity} label="Uncertain findings" value={String(possible.length)} tone="warning" />
+          <StatCard icon={Gauge} label="Unsupported findings" value={String(result.findings.length - calibrated.length)} />
+          <Card>
+            <CardContent className="space-y-2 p-5 text-sm">
+              <h3 className="font-semibold">Held-out model performance</h3>
+              {performance ? (
+                <>
+                  <p>{performance.test_images.toLocaleString('en-US')} test images</p>
+                  <p>Macro AUROC {performance.macro_auroc.toFixed(3)}</p>
+                  <p>Macro AUPRC {performance.macro_auprc.toFixed(3)}</p>
+                  <p>Macro Brier score {performance.macro_brier.toFixed(3)}</p>
+                  <p>Decisive coverage {(performance.coverage * 100).toFixed(1)}%</p>
+                  <p className="text-xs text-muted-foreground">Ranking metrics use findings with both classes. Labels were derived from historical reports.</p>
+                </>
+              ) : <p role="status">{performanceError ? 'Performance data unavailable.' : 'Loading performance…'}</p>}
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+      <div className="mt-8 flex flex-col gap-3 sm:flex-row">
+        <Button className="h-12 gap-2 px-6" onClick={() => navigate('visual')}><ScanEye className="size-4" />View Visual Explanation</Button>
+        <Button variant="outline" className="h-12 px-6" onClick={() => navigate('qa')}>Ask a Question</Button>
+      </div>
+    </div>
+  )
+}
+
+export function ReportScreen() {
+  const { session } = useApp()
+  if (session.sample) return <SampleReport />
+  if (session.analysisResult) return <LiveReport result={session.analysisResult} />
+  return <PrescriptionInsight />
 }

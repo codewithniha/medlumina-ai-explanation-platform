@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useRef, useCallback } from 'react'
+import { useState, useRef, useCallback, useEffect } from 'react'
 import {
   Eye,
   EyeOff,
@@ -23,7 +23,8 @@ import { Badge } from '@/components/ui/badge'
 import { PageHeader } from './page-header'
 import { useApp } from '@/lib/app-context'
 import { mockReport } from '@/lib/mock-data'
-import { mapAnalysisToReport } from '@/lib/report-mapper'
+import { type AnalysisResult, type Explanation, statusLabels } from '@/lib/analysis-types'
+import { explainFinding } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 
 function Heatmap({ opacity, intensity }: { opacity: number; intensity: number }) {
@@ -108,15 +109,9 @@ function ControlSlider({
   )
 }
 
-export function VisualScreen() {
-  const { navigate, stepEyebrow, session } = useApp()
-  const analysisResult = session.analysisResult
-  const hasReal = !!analysisResult
-  const originalSrc = session.imagePreviewUrl ?? '/chest-xray.png'
-  const annotatedSrc = analysisResult?.annotated_image_base64 ?? null
-  const comparisonSrc = analysisResult?.comparison_image_base64 ?? null
-  const realCaption = analysisResult ? mapAnalysisToReport(analysisResult).visualCaption : null
-
+function SampleVisual() {
+  const { navigate, stepEyebrow } = useApp()
+  const hasReal = false
   const [showOverlay, setShowOverlay] = useState(true)
   const [showAnnotation, setShowAnnotation] = useState(true)
   const [compareMode, setCompareMode] = useState(false)
@@ -177,7 +172,7 @@ export function VisualScreen() {
       <PageHeader
         eyebrow={stepEyebrow('visual')}
         title="Visual Explanation"
-        description="Explore your X-ray with zoom, overlays, and a side-by-side comparison. The colored area shows where the finding is."
+        description="Explore your X-ray with zoom, overlays, and a side-by-side comparison. This fictional overlay illustrates the display controls."
       />
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
@@ -219,20 +214,6 @@ export function VisualScreen() {
                         : `translate(${pan.x}px, ${pan.y}px) scale(${zoom})`,
                   }}
                 >
-                  {hasReal ? (
-                    // Real backend output: Module 5 already bakes the circles,
-                    // arrows, and labels into the image, and the "comparison"
-                    // image is already a stitched original|annotated composite —
-                    // so there's nothing to overlay or slide, just which image
-                    // to show. object-contain (not cover) so the label margin
-                    // on the right of the annotated image never gets cropped.
-                    <img
-                      src={(compareMode ? comparisonSrc : annotatedSrc) ?? originalSrc}
-                      alt={compareMode ? 'Original and annotated X-ray side by side' : 'Annotated chest X-ray'}
-                      className="absolute inset-0 size-full object-contain"
-                      draggable={false}
-                    />
-                  ) : (
                     <>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
@@ -267,7 +248,6 @@ export function VisualScreen() {
                         </>
                       )}
                     </>
-                  )}
                 </div>
 
                 {/* Labels */}
@@ -424,7 +404,7 @@ export function VisualScreen() {
                   What the highlight means
                 </p>
                 <p className="mt-1 text-sm leading-relaxed text-foreground/90 text-pretty">
-                  {realCaption ?? mockReport.visualCaption}
+                  {mockReport.visualCaption}
                 </p>
               </div>
             </CardContent>
@@ -509,4 +489,179 @@ function LegendDot({ className, label }: { className: string; label: string }) {
       {label}
     </span>
   )
+}
+
+function LiveVisual({ result }: { result: AnalysisResult }) {
+  const { navigate, stepEyebrow } = useApp()
+  const supported = result.findings.filter((row) => row.probability !== null)
+  const [finding, setFinding] = useState(supported.find((row) => row.status === 'present')?.id ?? supported[0]?.id ?? '')
+  const [method, setMethod] = useState<'classifier' | 'phrase'>('classifier')
+  const [polarity, setPolarity] = useState<'positive' | 'negative'>('positive')
+  const [showOverlay, setShowOverlay] = useState(true)
+  const [showAnnotation, setShowAnnotation] = useState(false)
+  const [compare, setCompare] = useState(false)
+  const [opacity, setOpacity] = useState(80)
+  const [intensity, setIntensity] = useState(50)
+  const [zoom, setZoom] = useState(1)
+  const [pan, setPan] = useState({ x: 0, y: 0 })
+  const [verify, setVerify] = useState(false)
+  const [retry, setRetry] = useState(0)
+  const [response, setResponse] = useState<{ key: string; value?: Explanation; error?: string } | null>(null)
+  const viewer = useRef<HTMLDivElement>(null)
+  const pointer = useRef<{ x: number; y: number } | null>(null)
+  const key = JSON.stringify([result.case_id, finding, method, polarity, verify, retry])
+  const current = response?.key === key ? response : null
+  const selected = supported.find((row) => row.id === finding)
+
+  useEffect(() => {
+    if (!finding) return
+    const controller = new AbortController()
+    explainFinding(result.case_id, finding, method, polarity, verify, controller.signal)
+      .then((value) => setResponse({ key, value }))
+      .catch((error: Error) => {
+        if (!controller.signal.aborted) setResponse({ key, error: error.message })
+      })
+    return () => controller.abort()
+  }, [key, result.case_id, finding, method, polarity, verify])
+
+  function resetView() {
+    setZoom(1)
+    setPan({ x: 0, y: 0 })
+  }
+
+  function imageLayer(overlay: boolean) {
+    return (
+      <div className="relative aspect-square min-w-0 flex-1 overflow-hidden bg-neutral-950">
+        <div className="absolute inset-0" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${zoom})` }}>
+          <img src={result.image} alt={overlay ? 'Chest X-ray for explanation' : 'Original chest X-ray'}
+            className="absolute inset-0 size-full" draggable={false} />
+          {overlay && showOverlay && current?.value?.overlay && (
+            <img src={current.value.overlay} alt="Model heatmap" className="pointer-events-none absolute inset-0 size-full"
+              style={{ opacity: opacity / 100, filter: `brightness(${0.5 + intensity / 100})` }} draggable={false} />
+          )}
+          {overlay && showAnnotation && current?.value?.regions.map((region, index) => (
+            <div key={index} aria-label="High-contribution region"
+              className="pointer-events-none absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-300"
+              style={{
+                left: `${region.center_xy[0] / 5.12}%`, top: `${region.center_xy[1] / 5.12}%`,
+                width: `${region.radius_px / 2.56}%`, height: `${region.radius_px / 2.56}%`,
+              }} />
+          ))}
+        </div>
+      </div>
+    )
+  }
+
+  return (
+    <div>
+      <PageHeader eyebrow={stepEyebrow('visual')} title="Visual Explanation"
+        description="Choose a supported finding to explore model contributions on the chest X-ray." />
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <div className="lg:col-span-8">
+          <Card className="overflow-hidden">
+            <div ref={viewer} className="bg-neutral-950">
+              <div className={cn('flex items-center overflow-hidden', zoom > 1 && 'cursor-grab touch-none')}
+                onPointerDown={(event) => {
+                  if (zoom <= 1) return
+                  pointer.current = { x: event.clientX, y: event.clientY }
+                  event.currentTarget.setPointerCapture(event.pointerId)
+                }}
+                onPointerMove={(event) => {
+                  if (!pointer.current) return
+                  const dx = event.clientX - pointer.current.x
+                  const dy = event.clientY - pointer.current.y
+                  setPan((value) => ({ x: value.x + dx, y: value.y + dy }))
+                  pointer.current = { x: event.clientX, y: event.clientY }
+                }}
+                onLostPointerCapture={() => { pointer.current = null }}>
+                {compare && imageLayer(false)}
+                {imageLayer(true)}
+              </div>
+              <div className="flex gap-2 border-t border-border p-2">
+                <IconBtn label="Zoom out" onClick={() => {
+                  if (zoom <= 1.5) resetView()
+                  else setZoom(zoom - 0.5)
+                }} disabled={zoom <= 1}><ZoomOut className="size-4" /></IconBtn>
+                <IconBtn label="Zoom in" onClick={() => setZoom(zoom + 0.5)} disabled={zoom >= 4}><ZoomIn className="size-4" /></IconBtn>
+                <IconBtn label="Reset view" onClick={resetView}><RotateCcw className="size-4" /></IconBtn>
+                <IconBtn label="Fullscreen" onClick={() => {
+                  const change = document.fullscreenElement ? document.exitFullscreen() : viewer.current?.requestFullscreen()
+                  void change?.catch(() => {})
+                }}><Maximize2 className="size-4" /></IconBtn>
+              </div>
+            </div>
+          </Card>
+          <p className="mt-3 rounded-xl border border-border bg-card/60 p-3 text-xs text-muted-foreground" role="status">
+            {!finding ? 'No calibrated finding can be visualized.' : !current ? 'Generating model heatmap…'
+              : current.error ?? (current.value?.overlay ? 'Color intensity is relative within this map.' : 'No positive contribution is visible for this selection.')}
+          </p>
+          {current?.error && <Button className="mt-2" variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry explanation</Button>}
+        </div>
+
+        <div className="space-y-4 lg:col-span-4">
+          <Card>
+            <CardContent className="space-y-4 p-5">
+              <h3 className="flex items-center gap-2 text-sm font-bold"><SlidersHorizontal className="size-4 text-primary" />Display controls</h3>
+              <label className="block text-sm">Finding
+                <select value={finding} onChange={(event) => setFinding(event.target.value)}
+                  className="mt-1 w-full rounded-md border border-border bg-card p-2">
+                  {supported.map((row) => <option key={row.id} value={row.id}>{row.name}</option>)}
+                </select>
+              </label>
+              {selected && <Badge variant="secondary">{statusLabels[selected.status]}</Badge>}
+              <label className="block text-sm">Explanation method
+                <select value={method} onChange={(event) => {
+                  setMethod(event.target.value === 'phrase' ? 'phrase' : 'classifier')
+                  setVerify(false)
+                }} className="mt-1 w-full rounded-md border border-border bg-card p-2">
+                  <option value="classifier">Active classifier contribution</option>
+                  <option value="phrase">Frozen BioViL-T phrase grounding</option>
+                </select>
+              </label>
+              <label className="block text-sm">Evidence direction
+                <select value={polarity} onChange={(event) => {
+                  setPolarity(event.target.value === 'negative' ? 'negative' : 'positive')
+                  setVerify(false)
+                }} className="mt-1 w-full rounded-md border border-border bg-card p-2">
+                  <option value="positive">{method === 'phrase' ? 'Positive prompt' : 'Raises the finding score'}</option>
+                  <option value="negative">{method === 'phrase' ? 'Negative prompt' : 'Lowers the finding score'}</option>
+                </select>
+              </label>
+              <ToggleRow icon={Layers} label="Side-by-side comparison" checked={compare} onChange={(value) => { setCompare(value); resetView() }} />
+              <ToggleRow icon={Eye} label="Heatmap overlay" checked={showOverlay} onChange={setShowOverlay} />
+              <ToggleRow icon={MapPin} label="High-contribution regions" checked={showAnnotation} onChange={setShowAnnotation} />
+              <ControlSlider icon={Eye} label="Overlay opacity" value={opacity} onChange={setOpacity} disabled={!showOverlay} />
+              <ControlSlider icon={Layers} label="Heatmap brightness" value={intensity} onChange={setIntensity} disabled={!showOverlay} />
+              {method === 'classifier' && polarity === 'positive' && (
+                <ToggleRow icon={Info} label="Check faithfulness" checked={verify} onChange={setVerify} />
+              )}
+              {current?.value?.verification && (
+                <p className="text-xs text-muted-foreground">
+                  Raw logit drop after masking 15% of pixels · Targeted {current.value.verification.targeted_logit_drop.toFixed(3)} ·
+                  Equal-area random {current.value.verification.random_logit_drop.toFixed(3)}
+                </p>
+              )}
+            </CardContent>
+          </Card>
+          <Card className="border-primary/25 bg-primary/5">
+            <CardContent className="p-5 text-sm text-muted-foreground">
+              {method === 'classifier' ? 'This map attributes the active classifier score to image areas.' : 'This map shows alignment with the original text prompts using the frozen pretrained model.'}
+              {' '}These maps cannot establish clinical location.
+            </CardContent>
+          </Card>
+        </div>
+      </div>
+      <div className="mt-8 flex gap-3">
+        <Button onClick={() => navigate('qa')}>Ask About This <ArrowRight className="size-4" /></Button>
+        <Button variant="outline" onClick={() => navigate('medicine')}>Medicine & Symptoms</Button>
+      </div>
+    </div>
+  )
+}
+
+export function VisualScreen() {
+  const { session } = useApp()
+  if (session.sample) return <SampleVisual />
+  if (!session.analysisResult) return <PageHeader title="No image in this session" />
+  return <LiveVisual key={session.analysisResult.case_id} result={session.analysisResult} />
 }

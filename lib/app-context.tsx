@@ -8,6 +8,7 @@ import {
   useMemo,
   type ReactNode,
 } from 'react'
+import { forgetAnalysis } from './api-client'
 import type { AnalysisResult } from './analysis-types'
 
 export type ScreenId =
@@ -37,19 +38,9 @@ export type SessionData = {
   reportText: string
   medicines: string[]
   symptoms: string
-  hasImage: boolean
   analyzed: boolean
-  // Real upload/analysis state (xray_report + xray_only modes only —
-  // prescription_only has no backend wired up yet, see input-screen.tsx).
-  imagePreviewUrl: string | null
+  sample: boolean
   analysisResult: AnalysisResult | null
-  analysisError: string | null
-  // Module 4 (RAG Q&A) session state -- separate from analysisResult above,
-  // a different backend entirely. sessionId powers the Ask Questions
-  // screen; patientCode is the server-generated ID shown to the patient so
-  // they can look up this visit again later.
-  sessionId: string | null
-  patientCode: string | null
 }
 
 const emptySession: SessionData = {
@@ -57,13 +48,9 @@ const emptySession: SessionData = {
   reportText: '',
   medicines: [],
   symptoms: '',
-  hasImage: false,
   analyzed: false,
-  imagePreviewUrl: null,
+  sample: false,
   analysisResult: null,
-  analysisError: null,
-  sessionId: null,
-  patientCode: null,
 }
 
 type AppContextValue = {
@@ -73,6 +60,7 @@ type AppContextValue = {
   setSession: (updater: Partial<SessionData>) => void
   setInputMode: (mode: InputMode) => void
   resetSession: () => void
+  openSample: () => void
   progress: number
   completedSteps: ScreenId[]
   steps: ScreenId[]
@@ -88,6 +76,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const navigate = useCallback((next: ScreenId) => {
     setScreen(next)
+    if (next === 'input') setSessionState((previous) => previous.sample ? emptySession : previous)
     setVisited((prev) => {
       if (prev.has(next)) return prev
       const updated = new Set(prev)
@@ -103,31 +92,30 @@ export function AppProvider({ children }: { children: ReactNode }) {
     setSessionState((prev) => ({ ...prev, ...updater }))
   }, [])
 
-  // Switching mode resets only the mode-specific steps — the Upload step stays
-  // "visited" so the patient isn't kicked back to a blank slate on a reload.
+  const releaseAnalysis = useCallback(() => {
+    const caseId = session.analysisResult?.case_id
+    if (caseId) void forgetAnalysis(caseId)
+  }, [session.analysisResult])
+
   const setInputMode = useCallback((mode: InputMode) => {
-    setSessionState((prev) => {
-      if (prev.inputMode === mode) return prev
-      return {
-        ...prev,
-        inputMode: mode,
-        analyzed: false,
-        analysisResult: null,
-        analysisError: null,
-      }
-    })
-    setVisited((prev) => {
-      const next = new Set<ScreenId>()
-      if (prev.has('input')) next.add('input')
-      return next
-    })
-  }, [])
+    releaseAnalysis()
+    setSessionState({ ...emptySession, inputMode: mode })
+    setVisited(new Set(['input']))
+  }, [releaseAnalysis])
 
   const resetSession = useCallback(() => {
+    releaseAnalysis()
     setSessionState(emptySession)
-    setVisited(new Set())
+    setVisited(new Set(['input']))
     setScreen('input')
-  }, [])
+  }, [releaseAnalysis])
+
+  const openSample = useCallback(() => {
+    releaseAnalysis()
+    setSessionState({ ...emptySession, inputMode: 'xray_only', sample: true })
+    setVisited(new Set(['report']))
+    setScreen('report')
+  }, [releaseAnalysis])
 
   const steps = useMemo(() => modeSteps[session.inputMode], [session.inputMode])
 
@@ -158,6 +146,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
         setSession,
         setInputMode,
         resetSession,
+        openSample,
         progress,
         completedSteps,
         steps,
