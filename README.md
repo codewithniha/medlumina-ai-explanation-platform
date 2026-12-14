@@ -151,3 +151,33 @@ upload limit to the existing UI. Cluster-only usage still accepts 20 MiB.
 4. Release the verified changes through the existing project's production
    Git branch. Confirm sign-in and the workflow at
    [the existing MedLumina URL](https://medlumina-ai-explanation-platform-chi.vercel.app/).
+
+## Combined private preview
+
+The combined branch adds the accounts and visit workflow to the live MedLumina UI. Its two loopback services use ports 3002 and 8091. The launcher uses a dedicated SQLite database and private file directory in the workspace user's local application storage. It loads the read-only fine-tuned checkpoint and calibration from the model workspace. Doctor review requires a verified doctor account and a record owned by that account. Admin provisioning uses the existing server-side account tools.
+
+Use your approved code-server session for the preview. In a checkout directly under the model workspace, put Node.js 22 on PATH and install the combined dependencies into the isolated preview directory.
+
+```bash
+export PATH="/home/coder/.local/medlumina-node/bin:$PATH"
+/home/coder/project/.venv/bin/python -m pip install --target "$HOME/.local/share/medlumina-complete/deps" -r backend/complete/requirements.txt
+npm ci
+bash backend/complete/start.sh build
+```
+
+Start the following commands in two separate terminals.
+
+```bash
+bash backend/complete/start.sh backend
+bash backend/complete/start.sh frontend
+```
+
+The same-origin account proxy, secure path-scoped cookie, request CSRF token and independent backend bearer protect the combined workflow. The dashboard backend runs local document retrieval over saved visit data and stores conversation turns. Doctor edits replace that report's indexed excerpts. The private preview supports local text-PDF extraction. Handwritten and scanned-report OCR and MedGemma/Gemini generation require a separately authorized deployment. Use only authorized demo inputs on this preview.
+
+From the integration checkout, run the repeatable API acceptance suite against the isolated backend.
+
+```bash
+bash backend/complete/start.sh python backend/complete/test_live_workflow.py
+```
+
+The suite creates synthetic test accounts and records in the isolated database. The dataset figure and trust outputs shown by the application come from the locked held-out aggregate file.

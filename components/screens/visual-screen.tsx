@@ -1,5 +1,7 @@
 'use client'
 
+import { previewPath } from '@/lib/preview-path'
+
 import { useState, useRef, useCallback, useEffect } from 'react'
 import {
   Eye,
@@ -217,7 +219,7 @@ function SampleVisual() {
                     <>
                       {/* eslint-disable-next-line @next/next/no-img-element */}
                       <img
-                        src="/chest-xray.png"
+                        src={previewPath("/chest-xray.png")}
                         alt="Original chest X-ray"
                         className="absolute inset-0 size-full object-cover"
                         draggable={false}
@@ -230,7 +232,7 @@ function SampleVisual() {
                         >
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <img
-                            src="/chest-xray.png"
+                            src={previewPath("/chest-xray.png")}
                             alt="Annotated chest X-ray with highlighted region"
                             className="absolute inset-0 size-full object-cover"
                             draggable={false}

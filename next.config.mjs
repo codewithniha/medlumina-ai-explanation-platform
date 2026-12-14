@@ -1,6 +1,8 @@
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   images: { unoptimized: true },
+  basePath: process.env.NEXT_PUBLIC_MEDLUMINA_PREVIEW_PATH,
+  skipTrailingSlashRedirect: Boolean(process.env.NEXT_PUBLIC_MEDLUMINA_PREVIEW_PATH),
   async headers() {
     return [{
       source: '/:path*',

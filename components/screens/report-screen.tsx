@@ -493,6 +493,12 @@ function LiveReport({ result }: { result: AnalysisResult }) {
               <p className="text-sm leading-relaxed text-muted-foreground">{result.summary}</p>
             </CardContent>
           </Card>
+          {session.reviewedReport && (
+            <Card><CardContent className="space-y-2 p-5">
+              <h3 className="font-semibold">Doctor-reviewed report</h3>
+              <p className="whitespace-pre-wrap text-sm">{session.reviewedReport}</p>
+            </CardContent></Card>
+          )}
           {session.reportText && <EnteredReport report={session.reportText} />}
           <div>
             <h3 className="mb-3 flex items-center gap-2 font-bold">

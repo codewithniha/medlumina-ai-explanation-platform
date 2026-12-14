@@ -19,6 +19,8 @@ export type ScreenId =
   | 'qa'
   | 'medicine'
   | 'summary'
+  | 'records'
+  | 'doctor'
 
 // The three ways a patient can use MedLumina.
 export type InputMode = 'xray_report' | 'xray_only' | 'prescription_only'
@@ -26,8 +28,8 @@ export type InputMode = 'xray_report' | 'xray_only' | 'prescription_only'
 // Which workflow steps exist for each input mode, in order. This powers both
 // the sidebar stepper and the progress indicator.
 export const modeSteps: Record<InputMode, ScreenId[]> = {
-  xray_report: ['input', 'report', 'visual', 'qa', 'medicine', 'summary'],
-  xray_only: ['input', 'report', 'visual', 'qa', 'medicine', 'summary'],
+  xray_report: ['input', 'report', 'visual', 'qa', 'summary'],
+  xray_only: ['input', 'report', 'visual', 'qa', 'summary'],
   // Prescription-only has no image, so "Visual Explanation" is dropped and the
   // medicine content is folded into step 2 ("Medicine & Condition Insight").
   prescription_only: ['input', 'report', 'qa', 'summary'],
@@ -36,6 +38,10 @@ export const modeSteps: Record<InputMode, ScreenId[]> = {
 export type SessionData = {
   inputMode: InputMode
   reportText: string
+  sessionId: string | null
+  patientCode: string | null
+  reviewedReport: string | null
+  analysisError?: string
   medicines: string[]
   symptoms: string
   analyzed: boolean
@@ -46,6 +52,9 @@ export type SessionData = {
 const emptySession: SessionData = {
   inputMode: 'xray_report',
   reportText: '',
+  sessionId: null,
+  patientCode: null,
+  reviewedReport: null,
   medicines: [],
   symptoms: '',
   analyzed: false,
@@ -69,8 +78,8 @@ type AppContextValue = {
 
 const AppContext = createContext<AppContextValue | null>(null)
 
-export function AppProvider({ children }: { children: ReactNode }) {
-  const [screen, setScreen] = useState<ScreenId>('landing')
+export function AppProvider({ children, initialScreen = 'landing' }: { children: ReactNode; initialScreen?: ScreenId }) {
+  const [screen, setScreen] = useState<ScreenId>(initialScreen)
   const [session, setSessionState] = useState<SessionData>(emptySession)
   const [visited, setVisited] = useState<Set<ScreenId>>(new Set())
 
@@ -99,7 +108,7 @@ export function AppProvider({ children }: { children: ReactNode }) {
 
   const setInputMode = useCallback((mode: InputMode) => {
     releaseAnalysis()
-    setSessionState({ ...emptySession, inputMode: mode })
+    setSessionState((prior) => ({ ...emptySession, patientCode: prior.patientCode, inputMode: mode }))
     setVisited(new Set(['input']))
   }, [releaseAnalysis])
 

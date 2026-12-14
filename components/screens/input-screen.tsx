@@ -23,9 +23,9 @@ import { Badge } from '@/components/ui/badge'
 import { PageHeader } from './page-header'
 import { useToast } from '@/components/ui/toast'
 import { useApp, type InputMode } from '@/lib/app-context'
-import { ApiError, authorizeDemo, checkHealth, forgetAnalysis, runAnalysis, type ModelHealth } from '@/lib/api-client'
+import { ApiError, authorizeDemo, checkHealth, forgetAnalysis, runAnalysis, saveAnalysis, startSession, transcribeReport, type ModelHealth } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
-import { normalizeXrayFile } from '@/lib/xray-file'
+import { getDicomToken, normalizeXrayFile } from '@/lib/xray-file'
 
 type UploadPhase = 'idle' | 'converting' | 'ready'
 
@@ -95,6 +95,7 @@ export function InputScreen() {
   const [phase, setPhase] = useState<UploadPhase>('idle')
   const [dragging, setDragging] = useState(false)
   const [reportText, setReportText] = useState('')
+  const [readingReport, setReadingReport] = useState(false)
   const [symptoms, setSymptoms] = useState('')
   const [medicines, setMedicines] = useState<string[]>([])
   const [medInput, setMedInput] = useState('')
@@ -188,6 +189,19 @@ export function InputScreen() {
     setMedInput('')
   }
 
+  async function extractReport(file: File) {
+    setReadingReport(true)
+    try {
+      const result = await transcribeReport(file)
+      if (result.found_text) setReportText(result.extracted_text)
+      else toast({ title: 'No selectable text', description: 'Paste your report text to continue.' })
+    } catch (error) {
+      toast({ title: 'Could not read the report', description: error instanceof Error ? error.message : undefined })
+    } finally {
+      setReadingReport(false)
+    }
+  }
+
   async function analyze() {
     if (!canAnalyze || analysisRequest.current) return
     const controller = new AbortController()
@@ -196,17 +210,38 @@ export function InputScreen() {
     setErrorMessage(null)
     const oldCase = session.analysisResult?.case_id
     if (oldCase) void forgetAnalysis(oldCase)
-    setSession({ analyzed: false, sample: false, analysisResult: null, reportText: '', medicines: [], symptoms: '' })
+    setSession({ analyzed: false, sample: false, analysisResult: null, analysisError: undefined, reportText: '', medicines: [], symptoms: '' })
     try {
       const result = isPrescription ? null : await runAnalysis(imageFile!, controller.signal)
       if (controller.signal.aborted) return
+      const report = mode === 'xray_report' ? reportText.trim() : ''
+      const enteredMedicines = [...new Set([...medicines, ...pendingMedicines])].slice(0, 30)
+      const visit = await startSession({
+        doctor_report: report,
+        xray_findings: result ? { model_summary: result.summary } : {},
+        prescribed_medicines: enteredMedicines,
+        symptoms: symptoms.trim(),
+        patient_code: session.patientCode ?? undefined,
+      })
+      if (result && imageFile) {
+        const saved = await saveAnalysis(visit.session_id, result, imageFile, report, getDicomToken(imageFile))
+        if (saved.dicomRetained === false) {
+          toast({ title: 'Visit saved without DICOM original', description: saved.dicomMessage ?? undefined })
+        }
+      }
+      if (controller.signal.aborted) return
       setSession({
-        analyzed: true, analysisResult: result, reportText: mode === 'xray_report' ? reportText.trim() : '',
+        sessionId: visit.session_id, patientCode: visit.patient_code, reviewedReport: null,
+        analyzed: true, analysisResult: result, reportText: report,
         medicines: [...new Set([...medicines, ...pendingMedicines])].slice(0, 30), symptoms: symptoms.trim(),
       })
       navigate('report')
     } catch (error) {
-      if (!controller.signal.aborted) setErrorMessage(error instanceof Error ? error.message : 'Analysis failed.')
+      if (!controller.signal.aborted) {
+        const message = error instanceof Error ? error.message : 'Analysis failed.'
+        setErrorMessage(message)
+        setSession({ analysisError: message })
+      }
     } finally {
       analysisRequest.current = null
       if (!controller.signal.aborted) setAnalyzing(false)
@@ -221,7 +256,7 @@ export function InputScreen() {
         ref={fileInputRef}
         type="file"
         aria-label="Chest X-ray file"
-        accept="image/*,application/pdf"
+        accept="image/*,application/pdf,application/dicom,.dcm,.dicom"
         className="sr-only"
         onChange={(e) => {
           const file = e.target.files?.[0]
@@ -264,7 +299,7 @@ export function InputScreen() {
             {dragging ? 'Drop to upload' : 'Drag & drop your X-ray here'}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            or click to browse — JPEG, PNG, WebP, HEIC or PDF, up to {maxImageMiB} MiB
+            or click to browse — JPEG, PNG, WebP, HEIC, DICOM or PDF, up to {maxImageMiB} MiB
           </p>
           <span className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border bg-background/50 px-3 py-1 text-xs font-medium text-muted-foreground">
             <ShieldCheck className="size-3.5 text-primary" />
@@ -461,6 +496,7 @@ export function InputScreen() {
         </p>
       )}
 
+      {session.patientCode && <p className="mb-4 text-sm text-muted-foreground">Adding a visit to {session.patientCode}</p>}
       {/* Input mode selector */}
       <div className="mb-8">
         <p className="mb-3 text-sm font-semibold text-foreground">
@@ -542,8 +578,17 @@ export function InputScreen() {
                 className="min-h-32"
               />
               <p className="mt-1.5 text-xs text-muted-foreground">
-                Paste authorized text. Report image transcription and past-visit lookup are unavailable in this demo.
+                Paste authorized text or extract text from a PDF. Review the text before analyzing.
               </p>
+              <label className="mt-3 block text-sm">
+                {readingReport ? 'Reading report…' : 'Upload report PDF'}
+                <input className="mt-2 block" type="file" aria-label="Upload report PDF" accept="application/pdf,.pdf"
+                  disabled={readingReport} onChange={(event) => {
+                    const file = event.target.files?.[0]
+                    if (file) void extractReport(file)
+                    event.target.value = ''
+                  }} />
+              </label>
             </div>
           )}
 

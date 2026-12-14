@@ -2,6 +2,7 @@
 import asyncio
 import base64
 import io
+import hashlib
 import json
 import logging
 import math
@@ -76,6 +77,8 @@ class Case:
     findings: list
     summary: str
     visual: dict
+    owner_id: str | None = None
+    image_hash: str | None = None
 
 
 class Service:
@@ -136,14 +139,14 @@ class Service:
                 finally:
                     self.lock.release()
 
-    def case(self, case_id):
+    def case(self, case_id, owner_id=None):
         case = self.cases.get(case_id)
-        if case is None:
+        if case is None or case.owner_id != owner_id:
             raise HTTPException(404, "This analysis expired. Analyze the image again.")
         return case
 
     @torch.inference_mode()
-    def analyze(self, payload):
+    def analyze(self, payload, owner_id=None):
         start = time.monotonic()
         with self.exclusive():
             image = load_image(payload)
@@ -195,7 +198,7 @@ class Service:
                 "frozen_patches": frozen.projected_patch_embeddings[0].float().cpu(),
             }
             case_id = secrets.token_urlsafe(24)
-            self.cases[case_id] = Case(time.monotonic(), findings, summary, retained)
+            self.cases[case_id] = Case(time.monotonic(), findings, summary, retained, owner_id, hashlib.sha256(payload).hexdigest())
             if len(self.cases) > MAX_CASES:
                 self.cases.popitem(last=False)
             return {
@@ -205,10 +208,10 @@ class Service:
             }
 
     @torch.inference_mode()
-    def explanation(self, query):
+    def explanation(self, query, owner_id=None):
         start = time.monotonic()
         with self.exclusive():
-            case = self.case(query.case_id)
+            case = self.case(query.case_id, owner_id)
             if query.finding not in DISEASES:
                 raise HTTPException(422, "Unknown finding.")
             finding = case.findings[DISEASES.index(query.finding)]
@@ -342,7 +345,12 @@ async def private_api(request: Request, call_next):
     if not secrets.compare_digest(supplied, expected):
         return JSONResponse({"error": "Unauthorized."}, status_code=401)
     if request.method == "POST":
-        limit = MAX_IMAGE_BYTES if request.url.path == "/analyze" else 64 * 1024
+        path = request.url.path
+        workspace = getattr(request.app.state, "complete_workspace", False)
+        if workspace and path.startswith("/workspace/"):
+            limit = 64 * 1024 * 1024
+        else:
+            limit = MAX_IMAGE_BYTES if path == "/analyze" else 64 * 1024
         length = request.headers.get("content-length", "")
         if not length.isascii() or not length.isdecimal() or len(length) > 9:
             return JSONResponse({"error": "A valid content length is required."}, status_code=411)
@@ -372,19 +380,19 @@ async def analyze(request: Request):
     payload = await request.body()
     if len(payload) > MAX_IMAGE_BYTES:
         raise HTTPException(413, "The image is over 20 MB.")
-    return await run_in_threadpool(request.app.state.service.analyze, payload)
+    return await run_in_threadpool(request.app.state.service.analyze, payload, getattr(request.state, "model_owner", None))
 
 
 @app.post("/explain")
 def explain(query: ExplainQuery, request: Request):
-    return request.app.state.service.explanation(query)
+    return request.app.state.service.explanation(query, getattr(request.state, "model_owner", None))
 
 
 @app.post("/ask")
 def ask(query: Question, request: Request):
     service = request.app.state.service
     with service.exclusive():
-        case = service.case(query.case_id) if query.case_id else None
+        case = service.case(query.case_id, getattr(request.state, "model_owner", None)) if query.case_id else None
         return {"answer": answer(query, case)}
 
 
@@ -402,5 +410,8 @@ def summarize_report(query: ReportText):
 def forget(query: CaseReference, request: Request):
     service = request.app.state.service
     with service.exclusive():
-        service.cases.pop(query.case_id, None)
+        owner = getattr(request.state, "model_owner", None)
+        case = service.cases.get(query.case_id)
+        if case is not None and case.owner_id == owner:
+            service.cases.pop(query.case_id)
     return {"removed": True}

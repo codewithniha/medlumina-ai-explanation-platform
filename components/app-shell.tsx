@@ -15,10 +15,14 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   Check,
+  LogOut,
+  FolderOpen,
+  Stethoscope,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { useApp, type ScreenId, type InputMode } from '@/lib/app-context'
 import { BrandLogo } from '@/components/brand-logo'
+import { useAuth } from '@/lib/auth-context'
 
 type NavItem = {
   id: ScreenId
@@ -47,13 +51,15 @@ const stepMeta: Record<
     label: 'AI Report',
     labelByMode: {
       xray_report: 'Your Report',
-      prescription_only: 'Entered medicines',
+      prescription_only: 'Medicine & Condition',
     },
   },
   visual: { icon: ScanEye, label: 'Visual Explanation' },
   qa: { icon: MessagesSquare, label: 'Ask Questions' },
   medicine: { icon: Pill, label: 'Medicine & Symptoms' },
   summary: { icon: ClipboardCheck, label: 'Summary' },
+  records: { icon: FolderOpen, label: 'My Records' },
+  doctor: { icon: Stethoscope, label: 'Review & Edit' },
 }
 
 function buildNav(mode: InputMode, steps: ScreenId[]): NavItem[] {
@@ -159,7 +165,17 @@ function SidebarContent({
   collapsed: boolean
   onNavigate?: () => void
 }) {
-  const { screen, navigate, completedSteps, session, steps, resetSession } = useApp()
+  const { screen, navigate, completedSteps, session, steps } = useApp()
+  const { user, signOut } = useAuth()
+  const displayName = user?.full_name?.trim() || user?.email || 'Signed in'
+  const initials =
+    displayName
+      .split(/[\s@.]+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((p) => p[0]?.toUpperCase())
+      .join('') || '?'
+  const roleLabel = user ? (user.role === 'doctor' ? 'Doctor' : 'Patient') + ' · ' + user.display_id : 'Fictional sample'
   const workflowNav = buildNav(session.inputMode, steps)
   return (
     <>
@@ -185,6 +201,43 @@ function SidebarContent({
             <Home className="size-[18px] shrink-0" />
             {!collapsed && 'Home'}
           </button>
+          {user && !session.sample && (          <button
+            onClick={() => {
+              navigate('records')
+              onNavigate?.()
+            }}
+            title={collapsed ? 'My Records' : undefined}
+            aria-current={screen === 'records' ? 'page' : undefined}
+            className={cn(
+              'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
+              collapsed && 'justify-center px-0',
+              screen === 'records'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+            )}
+          >
+            <FolderOpen className="size-[18px] shrink-0" />
+            {!collapsed && 'My Records'}
+          </button>
+          )}
+          {user?.role === 'doctor' && user.status === 'verified' && !session.sample && (          <button
+            onClick={() => {
+              navigate('doctor')
+              onNavigate?.()
+            }}
+            title={collapsed ? 'Review & Edit' : undefined}
+            aria-current={screen === 'doctor' ? 'page' : undefined}
+            className={cn(
+              'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors',
+              collapsed && 'justify-center px-0',
+              screen === 'doctor'
+                ? 'bg-primary text-primary-foreground'
+                : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground',
+            )}
+          >
+            <Stethoscope className="size-[18px] shrink-0" />
+            {!collapsed && 'Review & Edit'}
+          </button>          )}
         </div>
 
         {/* Workflow group */}
@@ -216,15 +269,14 @@ function SidebarContent({
       <div className="space-y-3 border-t border-sidebar-border p-3">
         <ProgressCard collapsed={collapsed} />
         <button
-          title={collapsed ? 'Start new session' : undefined}
-          onClick={resetSession}
+          title={collapsed ? 'Settings' : undefined}
           className={cn(
             'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent',
             collapsed && 'justify-center px-0',
           )}
         >
           <Settings className="size-[18px] shrink-0" />
-          {!collapsed && 'Start new session'}
+          {!collapsed && 'Settings'}
         </button>
         <div
           className={cn(
@@ -233,19 +285,30 @@ function SidebarContent({
           )}
         >
           <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-bold text-primary">
-            ML
+            {initials}
           </div>
           {!collapsed && (
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-sidebar-foreground">
-                MedLumina
+                {displayName}
               </p>
               <p className="truncate text-[11px] text-muted-foreground">
-                {session.sample ? 'Fictional sample' : 'Private workflow'}
+                {roleLabel}
               </p>
             </div>
           )}
         </div>
+        {user && <button
+          onClick={() => void signOut()}
+          title={collapsed ? 'Sign out' : undefined}
+          className={cn(
+            'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent',
+            collapsed && 'justify-center px-0',
+          )}
+        >
+          <LogOut className="size-[18px] shrink-0" />
+          {!collapsed && 'Sign out'}
+        </button>}
       </div>
     </>
   )

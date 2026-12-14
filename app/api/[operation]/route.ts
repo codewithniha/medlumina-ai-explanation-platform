@@ -37,7 +37,8 @@ function connection(host: string) {
   const address = process.env.MEDLUMINA_API_URL
   if (!address) {
     if (process.env.VERCEL || !LOOPBACK.test(host)) return null
-    return { address: 'http://127.0.0.1:8090', token, demoCode: null, maxImageBytes: MAX_IMAGE_BYTES }
+    const port = process.env.MEDLUMINA_COMBINED === '1' ? 8091 : 8090
+    return { address: 'http://127.0.0.1:' + port, token, demoCode: null, maxImageBytes: MAX_IMAGE_BYTES }
   }
 
   let endpoint: URL
@@ -158,6 +159,12 @@ async function proxy(request: NextRequest, { params }: { params: Promise<{ opera
   }
 
   const headers: Record<string, string> = { Authorization: `Bearer ${upstream.token}` }
+  if (process.env.MEDLUMINA_COMBINED === '1') {
+    const cookie = request.cookies.get('ml_session')?.value
+    const csrf = request.headers.get('x-csrf-token')
+    if (cookie && /^[A-Za-z0-9_-]+$/.test(cookie)) headers.Cookie = 'ml_session=' + cookie
+    if (csrf) headers['X-CSRF-Token'] = csrf
+  }
   let body: Uint8Array<ArrayBuffer> | string | undefined
   if (post) {
     const image = operation === 'analyze'

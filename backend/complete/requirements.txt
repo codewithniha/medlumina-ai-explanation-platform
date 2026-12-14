@@ -1,0 +1,6 @@
+argon2-cffi>=23.1
+cryptography>=43
+python-dotenv>=1
+pydicom>=3
+python-multipart>=0.0.9
+pypdf>=5

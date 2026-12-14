@@ -1,4 +1,7 @@
 import type { AnalysisResult, Explanation, Performance } from './analysis-types'
+import { previewPath } from './preview-path'
+import { modelCsrf } from './records-client'
+export * from './records-client'
 
 export class ApiError extends Error {
   constructor(message: string, readonly code?: string) {
@@ -9,7 +12,10 @@ export class ApiError extends Error {
 export type ModelHealth = { ready: boolean; demo_only: boolean; max_image_bytes: number }
 
 async function request<T>(route: string, options?: RequestInit): Promise<T> {
-  const response = await fetch(`/api/${route}`, { cache: 'no-store', ...options })
+  const headers = new Headers(options?.headers)
+  const csrf = modelCsrf()
+  if (options?.method === 'POST' && csrf) headers.set('X-CSRF-Token', csrf)
+  const response = await fetch(previewPath('/api/' + route), { cache: 'no-store', ...options, headers })
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null) {
     const fallback = response.status === 413

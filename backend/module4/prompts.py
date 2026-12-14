@@ -121,16 +121,16 @@ DECLINE_MESSAGE_URDU = (
 # structural (does data exist or not), a canned message is the honest,
 # deterministic choice, not a shortcut.
 TREND_NO_PATIENT_MESSAGE = (
-    "I can't compare across visits because this session isn't linked to a saved patient ID. "
-    "Comparing your condition over time needs your PT- patient code from a previous visit -- "
+    "I can't compare across visits because this session isn't linked to a saved ID. "
+    "Comparing your condition over time needs your ID (for example ID-A3F9C2) from a previous visit -- "
     "if you have one, start a new session with that code entered so this visit gets linked to "
     "your past ones."
 )
 
 TREND_NO_PATIENT_MESSAGE_URDU = (
-    "میں وقت کے ساتھ موازنہ نہیں کر سکتا کیونکہ یہ سیشن کسی محفوظ شدہ مریض آئی ڈی سے منسلک نہیں ہے۔ "
-    "وقت کے ساتھ آپ کی حالت کا موازنہ کرنے کے لیے آپ کے پچھلے وزٹ کا PT- مریض کوڈ درکار ہے -- اگر آپ "
-    "کے پاس ایک ہے تو، اس کوڈ کے ساتھ ایک نیا سیشن شروع کریں تاکہ یہ وزٹ آپ کے پچھلے وزٹس سے منسلک ہو سکے۔"
+    "میں وقت کے ساتھ موازنہ نہیں کر سکتا کیونکہ یہ سیشن کسی محفوظ شدہ آئی ڈی سے منسلک نہیں ہے۔ "
+    "وقت کے ساتھ آپ کی حالت کا موازنہ کرنے کے لیے آپ کے پچھلے وزٹ کی آئی ڈی (مثلاً ID-A3F9C2) درکار ہے -- اگر آپ "
+    "کے پاس ایک ہے تو، اس آئی ڈی کے ساتھ ایک نیا سیشن شروع کریں تاکہ یہ وزٹ آپ کے پچھلے وزٹس سے منسلک ہو سکے۔"
 )
 
 TREND_INSUFFICIENT_HISTORY_MESSAGE = (

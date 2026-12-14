@@ -7,11 +7,11 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { PageHeader } from './page-header'
 import { useApp } from '@/lib/app-context'
-import { askQuestion } from '@/lib/api-client'
+import { askQuestion, askVisitQuestion, getSessionHistory, updateExplanationLevel } from '@/lib/api-client'
 import { mockReport } from '@/lib/mock-data'
 import { cn } from '@/lib/utils'
 
-type Turn = { question: string; answer?: string; error?: string }
+type Turn = { question: string; answer?: string; error?: string; comparison?: boolean }
 
 export function QAScreen() {
   const { session, stepEyebrow, navigate } = useApp()
@@ -26,9 +26,20 @@ export function QAScreen() {
     'Summarize my image findings',
     ...result.findings.filter((row) => row.probability !== null).slice(0, 3).map((row) => `What did the model say about ${row.name}?`),
     ...(session.reportText ? ['Show the report I entered'] : []),
+    ...(session.sessionId ? ['Compare my previous visits'] : []),
   ] : session.sample ? ['Summarize the fictional sample'] : ['Can you explain my medicines?']
 
   useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => {
+    let active = true
+    if (session.sessionId) {
+      void getSessionHistory(session.sessionId).then(({ turns }) => {
+        if (active) setTurns(turns.map(turn => ({ question: turn.question, answer: turn.answer,
+          comparison: turn.classification === 'TREND_COMPARISON' })))
+      }).catch(() => {})
+    }
+    return () => { active = false }
+  }, [session.sessionId])
   useEffect(() => {
     if (turns.length) bottom.current?.scrollIntoView({ block: 'nearest' })
   }, [turns])
@@ -42,13 +53,21 @@ export function QAScreen() {
     setInput('')
     setTurns((previous) => [...previous, { question }])
     try {
-      const answer = session.sample
-        ? (question === suggested[0] ? mockReport.plainSummary : 'Sample Q&A illustrates the chat interface. Open a private live session to ask about your own analysis.')
-        : (await askQuestion({
-            case_id: result?.case_id, question, report: session.reportText,
-            medicines: session.medicines, detailed,
-          }, controller.signal)).answer
-      setTurns((previous) => [...previous.slice(0, -1), { question, answer }])
+      let answer: string
+      let comparison = false
+      if (session.sample) {
+        answer = question === suggested[0] ? mockReport.plainSummary : 'Sample Q&A illustrates the chat interface.'
+      } else if (session.sessionId) {
+        await updateExplanationLevel(session.sessionId, detailed ? 'detailed' : 'simple')
+        const response = await askVisitQuestion(session.sessionId, question)
+        answer = response.answer
+        comparison = response.classification === 'TREND_COMPARISON'
+      } else {
+        answer = (await askQuestion({
+          case_id: result?.case_id, question, report: session.reportText, medicines: session.medicines, detailed,
+        }, controller.signal)).answer
+      }
+      if (!controller.signal.aborted) setTurns(previous => [...previous.slice(0, -1), { question, answer, comparison }])
     } catch (error) {
       if (!controller.signal.aborted) {
         setTurns((previous) => [...previous.slice(0, -1), {
@@ -78,6 +97,7 @@ export function QAScreen() {
               {turns.map((turn, index) => (
                 <div key={index} className="space-y-2">
                   <p className="ml-auto w-fit max-w-[85%] break-words rounded-xl bg-primary/15 px-4 py-3 text-sm">{turn.question}</p>
+                  {turn.comparison && <span className="text-xs text-muted-foreground">Visit comparison</span>}
                   {(turn.answer || turn.error) && (
                     <p className={cn('max-w-[90%] whitespace-pre-wrap break-words rounded-xl bg-muted/60 px-4 py-3 text-sm',
                       turn.error && 'text-destructive')} role={turn.error ? 'alert' : undefined}>{turn.answer ?? turn.error}</p>

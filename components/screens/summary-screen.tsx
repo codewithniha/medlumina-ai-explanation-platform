@@ -42,7 +42,7 @@ function SummaryBlock({
 
 export function SummaryScreen() {
   const { toast } = useToast()
-  const { resetSession, session, stepEyebrow } = useApp()
+  const { resetSession, session, stepEyebrow, navigate } = useApp()
   const isPrescription = session.inputMode === 'prescription_only'
 
   const result = session.analysisResult
@@ -87,6 +87,7 @@ export function SummaryScreen() {
                 <span className="font-medium text-foreground">Date:</span>{' '}
                 {date}
               </p>
+              {session.patientCode && <p>Record code {session.patientCode}</p>}
               <Badge variant="warning" className="mt-2">
                 {session.sample ? 'Fictional sample' : 'Research demo'}
               </Badge>
@@ -150,6 +151,7 @@ export function SummaryScreen() {
 
       {/* Actions */}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row print:hidden">
+        {session.sessionId && <Button variant="outline" onClick={() => navigate("records")}>My Records</Button>}
         {session.sample && (
           <Button variant="outline" className="gap-2" onClick={() => window.print()}>
             <Printer className="size-4" /> Print fictional sample
