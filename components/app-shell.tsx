@@ -47,7 +47,7 @@ const stepMeta: Record<
     label: 'AI Report',
     labelByMode: {
       xray_report: 'Your Report',
-      prescription_only: 'Medicine & Condition',
+      prescription_only: 'Entered medicines',
     },
   },
   visual: { icon: ScanEye, label: 'Visual Explanation' },
@@ -159,7 +159,7 @@ function SidebarContent({
   collapsed: boolean
   onNavigate?: () => void
 }) {
-  const { screen, navigate, completedSteps, session, steps } = useApp()
+  const { screen, navigate, completedSteps, session, steps, resetSession } = useApp()
   const workflowNav = buildNav(session.inputMode, steps)
   return (
     <>
@@ -216,14 +216,15 @@ function SidebarContent({
       <div className="space-y-3 border-t border-sidebar-border p-3">
         <ProgressCard collapsed={collapsed} />
         <button
-          title={collapsed ? 'Settings' : undefined}
+          title={collapsed ? 'Start new session' : undefined}
+          onClick={resetSession}
           className={cn(
             'flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium text-sidebar-foreground transition-colors hover:bg-sidebar-accent',
             collapsed && 'justify-center px-0',
           )}
         >
           <Settings className="size-[18px] shrink-0" />
-          {!collapsed && 'Settings'}
+          {!collapsed && 'Start new session'}
         </button>
         <div
           className={cn(
@@ -232,15 +233,15 @@ function SidebarContent({
           )}
         >
           <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-primary/15 text-sm font-bold text-primary">
-            AP
+            ML
           </div>
           {!collapsed && (
             <div className="min-w-0 flex-1">
               <p className="truncate text-sm font-semibold text-sidebar-foreground">
-                Alex Patient
+                MedLumina
               </p>
               <p className="truncate text-[11px] text-muted-foreground">
-                Demo account
+                {session.sample ? 'Fictional sample' : 'Private workflow'}
               </p>
             </div>
           )}

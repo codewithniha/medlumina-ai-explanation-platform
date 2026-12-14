@@ -1,36 +1,45 @@
-// Types for the REAL response from the Kaggle backend (server.py), as
-// opposed to lib/mock-data.ts which is 100% fictional demo content.
+export type FindingStatus = 'present' | 'possible' | 'not_detected' | 'not_assessed'
 
-export type AnalysisFinding = {
-  positive_prob?: number
-  probability?: number
-  method?: string
-  ctr?: number | null
-  source_sentence?: string
-  region_count?: number | null
-  localized?: boolean | null
+export const statusLabels: Record<FindingStatus, string> = {
+  present: 'Flagged',
+  possible: 'Uncertain · abstained',
+  not_detected: 'Below threshold',
+  not_assessed: 'Unsupported · abstained',
 }
 
-export type QualifiedNotShown = {
-  disease: string
-  probability: number
+export type Finding = {
+  id: string
+  name: string
+  status: FindingStatus
+  reason: string
+  probability: number | null
+  present_threshold: number | null
+  possible_threshold: number | null
+  prompt_similarity: { positive: number; negative: number }
 }
 
 export type AnalysisResult = {
-  mode: 'image_only' | 'image_and_report'
-  diseases_visualized: string[]
-  diseases_qualified_not_shown: QualifiedNotShown[]
-  findings: Record<string, AnalysisFinding>
-  report_text: string
-  annotated_image_base64: string | null
-  comparison_image_base64: string | null
-  note?: string
+  case_id: string
+  model: string
+  findings: Finding[]
+  summary: string
+  limitations: string
+  image: string
+  elapsed_ms: number
 }
 
-export type AnalyzeParams = {
-  image: File
-  reportText?: string
-  probThreshold?: number
-  regionThreshold?: number
-  maxDiseasesToShow?: number
+export type Explanation = {
+  overlay: string | null
+  regions: { center_xy: [number, number]; radius_px: number }[]
+  verification: { targeted_logit_drop: number; random_logit_drop: number } | null
+  elapsed_ms: number
+}
+
+export type Performance = {
+  test_images: number
+  macro_auroc: number
+  macro_auprc: number
+  macro_brier: number
+  coverage: number
+  faithfulness: Record<string, { cases: number; targeted_logit_drop: number; random_logit_drop: number }>
 }

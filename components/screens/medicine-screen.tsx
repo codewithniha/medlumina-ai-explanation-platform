@@ -10,13 +10,11 @@ import { cn } from '@/lib/utils'
 import {
   Pill,
   Clock,
-  AlertTriangle,
   ChevronDown,
   ShieldAlert,
   Activity,
   ArrowRight,
   Link2,
-  Info,
 } from 'lucide-react'
 
 const categoryStyles: Record<string, string> = {
@@ -179,7 +177,7 @@ export function MedicineScreen() {
       <PageHeader
         eyebrow={stepEyebrow('medicine')}
         title="Medicine & symptoms"
-        description="Understand what your medicines do, how to take them, and how your symptoms connect to the findings on your scan."
+        description="Review the medicines and symptoms you entered."
       />
 
       <div className="grid gap-8 lg:grid-cols-[1fr_320px]">
@@ -201,15 +199,6 @@ export function MedicineScreen() {
             </div>
           )}
 
-          <div className="flex items-start gap-2 rounded-xl border border-border bg-muted/30 p-4">
-            <Info className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" />
-            <p className="text-xs leading-relaxed text-muted-foreground">
-              This medication guidance is a plain-language explanation for
-              understanding only. Always follow the exact instructions from your
-              doctor or pharmacist, and never change your dose without medical
-              advice.
-            </p>
-          </div>
         </div>
 
         <aside className="space-y-5">
@@ -234,32 +223,6 @@ export function MedicineScreen() {
             )}
           </div>
 
-          <div className="rounded-2xl border border-chart-5/25 bg-chart-5/10 p-5">
-            <div className="flex items-center gap-2">
-              <AlertTriangle className="h-5 w-5 text-chart-5" />
-              <h2 className="text-base font-semibold text-foreground">
-                When to seek help
-              </h2>
-            </div>
-            <ul className="mt-3 space-y-2 text-sm leading-relaxed text-muted-foreground">
-              <li className="flex gap-2">
-                <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-chart-5" />
-                Difficulty breathing or shortness of breath
-              </li>
-              <li className="flex gap-2">
-                <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-chart-5" />
-                Fever lasting more than 3 days
-              </li>
-              <li className="flex gap-2">
-                <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-chart-5" />
-                Chest pain that worsens or spreads
-              </li>
-              <li className="flex gap-2">
-                <span className="mt-1.5 h-1 w-1 shrink-0 rounded-full bg-chart-5" />
-                Symptoms that get significantly worse
-              </li>
-            </ul>
-          </div>
         </aside>
       </div>
 

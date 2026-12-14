@@ -4,12 +4,8 @@ import {
   Lightbulb,
   ScanEye,
   Pill,
-  CalendarClock,
-  Download,
   RotateCcw,
-  CheckCircle2,
   Printer,
-  Share2,
   Activity,
   ShieldCheck,
 } from 'lucide-react'
@@ -19,20 +15,6 @@ import { PageHeader } from './page-header'
 import { BrandLogo } from '@/components/brand-logo'
 import { useToast } from '@/components/ui/toast'
 import { useApp } from '@/lib/app-context'
-import { mapAnalysisToReport } from '@/lib/report-mapper'
-
-const nextSteps = [
-  'Take your full course of antibiotics, even if you feel better.',
-  'Rest, drink plenty of fluids, and monitor your temperature.',
-  'Follow up with your doctor in 2 weeks for a recovery check.',
-  'Seek urgent care if breathing becomes difficult or fever worsens.',
-]
-
-const reportDate = new Date().toLocaleDateString('en-US', {
-  year: 'numeric',
-  month: 'long',
-  day: 'numeric',
-})
 
 function SummaryBlock({
   icon: Icon,
@@ -63,28 +45,16 @@ export function SummaryScreen() {
   const { resetSession, session, stepEyebrow } = useApp()
   const isPrescription = session.inputMode === 'prescription_only'
 
-  // Real analysis mapping -- same function report-screen.tsx already uses
-  // correctly. null when no real analysis has run yet (e.g. analysis
-  // failed, or this is a prescription-only session with no image at all).
-  const report = session.analysisResult ? mapAnalysisToReport(session.analysisResult) : null
-
-  const headerCards = isPrescription
-    ? [
-        { label: 'Input type', value: 'Prescription' },
-        { label: 'Medicines', value: `${session.medicines.length} items` },
-        // Condition inference from medicines alone is currently paused
-        // pending a methodology review (same reasoning as
-        // report-screen.tsx's PrescriptionInsight) -- do not show a
-        // fabricated condition or confidence number here either.
-        { label: 'Possible condition', value: 'Under review' },
-        { label: 'Inference confidence', value: 'Not available' },
-      ]
-    : [
-        { label: 'Scan type', value: 'Chest X-ray (PA)' },
-        { label: 'Confidence', value: report ? `${report.confidence}%` : 'Not available' },
-        { label: 'Severity', value: report?.severity ?? 'Not available' },
-        { label: 'Medicines', value: `${session.medicines.length} items` },
-      ]
+  const result = session.analysisResult
+  const date = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+  const headerCards = [
+    { label: 'Input type', value: isPrescription ? 'Medicine list' : 'Chest X-ray' },
+    { label: 'Medicines', value: `${session.medicines.length} items` },
+    ...(result ? [
+      { label: 'Flagged findings', value: String(result.findings.filter((row) => row.status === 'present').length) },
+      { label: 'Abstentions', value: String(result.findings.filter((row) => ['possible', 'not_assessed'].includes(row.status)).length) },
+    ] : []),
+  ]
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -92,7 +62,7 @@ export function SummaryScreen() {
         <PageHeader
           eyebrow={stepEyebrow('summary')}
           title="Your summary"
-          description="A complete, easy-to-keep overview of your results, medicines, and what to do next. Print it or save it to share with your doctor."
+          description="Review the inputs and findings from this session."
         />
       </div>
 
@@ -108,25 +78,17 @@ export function SummaryScreen() {
               </p>
               <p className="text-xs text-muted-foreground">
                 {isPrescription
-                  ? 'Plain-language explanation of your prescription'
+                  ? 'Medicines entered for this session'
                   : 'Plain-language explanation of your chest X-ray'}
               </p>
             </div>
             <div className="text-right text-xs text-muted-foreground">
               <p>
                 <span className="font-medium text-foreground">Date:</span>{' '}
-                {reportDate}
-              </p>
-              <p className="mt-0.5">
-                <span className="font-medium text-foreground">Report ID:</span>{' '}
-                ML-2026-0472
+                {date}
               </p>
               <Badge variant="warning" className="mt-2">
-                {isPrescription
-                  ? 'Inferred insight'
-                  : report
-                    ? `${report.severity} finding`
-                    : 'Not yet analyzed'}
+                {session.sample ? 'Fictional sample' : 'Research demo'}
               </Badge>
             </div>
           </div>
@@ -149,36 +111,12 @@ export function SummaryScreen() {
         </div>
 
         <div className="px-6 py-1 sm:px-8">
-          <SummaryBlock
-            icon={Lightbulb}
-            title={
-              isPrescription
-                ? 'Possible condition explanation'
-                : 'Diagnosis explanation'
-            }
-          >
-            {isPrescription ? (
-              <>
-                Inferring a possible condition purely from a medicine list is
-                still under review to make sure it&apos;s done in a
-                methodologically sound way. This section will be enabled once
-                that review is complete -- nothing here should be treated as
-                a diagnosis.
-              </>
-            ) : report ? (
-              <>{report.plainSummary}</>
-            ) : (
-              <>
-                No analysis has been completed for this session yet -- go
-                back to Upload X-ray to run one.
-              </>
-            )}
+          <SummaryBlock icon={Lightbulb} title={isPrescription ? 'Medicine information' : 'Image analysis summary'}>
+            {session.sample ? 'This is a fictional sample session.' : result?.summary ?? 'A verified medicine reference is unavailable for this session.'}
           </SummaryBlock>
-
-          {!isPrescription && report && (
-            <SummaryBlock icon={ScanEye} title="Key visual finding">
-              {report.findings[0]?.detail ?? 'No specific finding details are available for this analysis.'} The highlighted region on your
-              visual explanation marks exactly where this appears.
+          {session.reportText && (
+            <SummaryBlock icon={ScanEye} title="Doctor’s report as entered">
+              <p className="whitespace-pre-wrap break-words">{session.reportText}</p>
             </SummaryBlock>
           )}
 
@@ -202,17 +140,6 @@ export function SummaryScreen() {
             )}
           </SummaryBlock>
 
-          <SummaryBlock icon={CalendarClock} title="Next-step guidance">
-            <ul className="space-y-1.5">
-              {nextSteps.map((step) => (
-                <li key={step} className="flex gap-2">
-                  <CheckCircle2 className="mt-0.5 size-4 shrink-0 text-primary" />
-                  <span>{step}</span>
-                </li>
-              ))}
-            </ul>
-          </SummaryBlock>
-
           <SummaryBlock icon={ShieldCheck} title="Important note">
             This summary is designed to help you understand your report. It is
             not a diagnosis and does not replace advice from your doctor. Please
@@ -223,39 +150,11 @@ export function SummaryScreen() {
 
       {/* Actions */}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row print:hidden">
-        <Button
-          className="gap-2"
-          onClick={() =>
-            toast({
-              title: 'Summary downloaded',
-              description: 'Your summary PDF has been saved (demo only).',
-            })
-          }
-        >
-          <Download className="size-4" />
-          Download PDF
-        </Button>
-        <Button
-          variant="outline"
-          className="gap-2"
-          onClick={() => window.print()}
-        >
-          <Printer className="size-4" />
-          Print
-        </Button>
-        <Button
-          variant="outline"
-          className="gap-2"
-          onClick={() =>
-            toast({
-              title: 'Share link created',
-              description: 'A secure link was copied to your clipboard (demo).',
-            })
-          }
-        >
-          <Share2 className="size-4" />
-          Share
-        </Button>
+        {session.sample && (
+          <Button variant="outline" className="gap-2" onClick={() => window.print()}>
+            <Printer className="size-4" /> Print fictional sample
+          </Button>
+        )}
         <Button
           variant="ghost"
           className="gap-2 sm:ml-auto"
@@ -270,9 +169,7 @@ export function SummaryScreen() {
       </div>
 
       <p className="mt-6 rounded-xl bg-muted/60 p-4 text-center text-xs leading-relaxed text-muted-foreground print:hidden">
-        MedLumina is a Final Year Project demo. All reports, images, medicines,
-        and answers shown are fictional sample data and must not be used for
-        real medical decisions.
+        Live summaries stay within the private session. Printing is available for the fictional sample.
       </p>
     </div>
   )
