@@ -1,6 +1,6 @@
 'use client'
 
-import { useRef, useState, useEffect } from 'react'
+import { useRef, useState, useEffect, type FormEvent } from 'react'
 import {
   UploadCloud,
   FileText,
@@ -23,7 +23,7 @@ import { Badge } from '@/components/ui/badge'
 import { PageHeader } from './page-header'
 import { useToast } from '@/components/ui/toast'
 import { useApp, type InputMode } from '@/lib/app-context'
-import { checkHealth, forgetAnalysis, runAnalysis } from '@/lib/api-client'
+import { ApiError, authorizeDemo, checkHealth, forgetAnalysis, runAnalysis, type ModelHealth } from '@/lib/api-client'
 import { cn } from '@/lib/utils'
 import { normalizeXrayFile } from '@/lib/xray-file'
 
@@ -103,17 +103,24 @@ export function InputScreen() {
   const [previewUrl, setPreviewUrl] = useState<string | null>(null)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const [serviceError, setServiceError] = useState<string | null>(null)
-  const [available, setAvailable] = useState(false)
+  const [health, setHealth] = useState<ModelHealth | null>(null)
+  const [needsAccess, setNeedsAccess] = useState(false)
+  const [signingIn, setSigningIn] = useState(false)
   const [retry, setRetry] = useState(0)
+  const available = health?.ready ?? false
+  const maxImageBytes = health?.max_image_bytes ?? 20 * 1024 * 1024
+  const maxImageMiB = maxImageBytes / 1024 ** 2
 
   useEffect(() => {
     const controller = new AbortController()
-    checkHealth(controller.signal).then(({ ready }) => {
-      setAvailable(ready)
-      setServiceError(ready ? null : 'The private GPU is starting.')
+    checkHealth(controller.signal).then((status) => {
+      setHealth(status)
+      setNeedsAccess(false)
+      setServiceError(status.ready ? null : 'The GPU is starting.')
     }).catch((error: Error) => {
       if (!controller.signal.aborted) {
-        setAvailable(false)
+        setHealth(null)
+        setNeedsAccess(error instanceof ApiError && error.code === 'DEMO_ACCESS_REQUIRED')
         setServiceError(error.message)
       }
     })
@@ -130,14 +137,33 @@ export function InputScreen() {
     ? medicines.length > 0 || pendingMedicines.length > 0
     : phase === 'ready' && (mode === 'xray_only' || reportText.trim().length > 0))
 
+  async function unlockDemo(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (signingIn) return
+    const form = event.currentTarget
+    const code = String(new FormData(form).get('code') ?? '').trim()
+    form.reset()
+    setSigningIn(true)
+    setServiceError(null)
+    try {
+      await authorizeDemo(code)
+      setNeedsAccess(false)
+      setRetry((value) => value + 1)
+    } catch (error) {
+      setServiceError(error instanceof Error ? error.message : 'The demo could not sign you in.')
+    } finally {
+      setSigningIn(false)
+    }
+  }
+
   async function handleFile(file: File) {
     if (!available || phase !== 'idle') return
     setPhase('converting')
     setErrorMessage(null)
     try {
       const normalized = await normalizeXrayFile(file)
-      if (!normalized.size || normalized.size > 20 * 1024 * 1024) {
-        throw new Error('The prepared image must be between 1 byte and 20 MB.')
+      if (!normalized.size || normalized.size > maxImageBytes) {
+        throw new Error(`The prepared image must be between 1 byte and ${maxImageMiB} MiB.`)
       }
       currentPreview.current = URL.createObjectURL(normalized)
       setPreviewUrl(currentPreview.current)
@@ -238,7 +264,7 @@ export function InputScreen() {
             {dragging ? 'Drop to upload' : 'Drag & drop your X-ray here'}
           </p>
           <p className="mt-1 text-sm text-muted-foreground">
-            or click to browse — JPEG, PNG, WebP, HEIC or PDF, up to 20 MB
+            or click to browse — JPEG, PNG, WebP, HEIC or PDF, up to {maxImageMiB} MiB
           </p>
           <span className="mt-4 inline-flex items-center gap-1.5 rounded-full border border-border bg-background/50 px-3 py-1 text-xs font-medium text-muted-foreground">
             <ShieldCheck className="size-3.5 text-primary" />
@@ -408,9 +434,19 @@ export function InputScreen() {
       {!available && (
         <Card>
           <CardContent className="space-y-3 p-5">
-            <p role="status">{serviceError ?? 'Checking the private GPU service…'}</p>
+            <p role="status">{serviceError ?? (needsAccess ? 'Sign in to the hosted demo.' : 'Checking the GPU service…')}</p>
+            {needsAccess && (
+              <form method="post" onSubmit={unlockDemo} className="space-y-3">
+                <p className="text-sm text-muted-foreground">Use only approved, non-sensitive demo materials.</p>
+                <label htmlFor="demo-access-code" className="block text-sm font-medium">Demo access code</label>
+                <Input id="demo-access-code" name="code" type="password" maxLength={128} required autoComplete="off" />
+                <Button type="submit" disabled={signingIn}>{signingIn ? 'Signing in…' : 'Unlock live demo'}</Button>
+              </form>
+            )}
             <div className="flex gap-3">
-              <Button variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry connection</Button>
+              {!needsAccess && (
+                <Button variant="outline" onClick={() => setRetry((value) => value + 1)}>Retry connection</Button>
+              )}
               <Button onClick={openSample}>View fictional sample</Button>
             </div>
           </CardContent>
@@ -418,6 +454,12 @@ export function InputScreen() {
       )}
 
       {available && <fieldset disabled={analyzing || phase === 'converting'} className="min-w-0">
+
+      {health?.demo_only && (
+        <p className="mb-5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-sm">
+          Use approved, non-sensitive demo files and text only. This site sends them through Vercel to the cluster.
+        </p>
+      )}
 
       {/* Input mode selector */}
       <div className="mb-8">
@@ -500,7 +542,7 @@ export function InputScreen() {
                 className="min-h-32"
               />
               <p className="mt-1.5 text-xs text-muted-foreground">
-                Paste authorized text. Report image transcription and past-visit lookup are unavailable in this private demo.
+                Paste authorized text. Report image transcription and past-visit lookup are unavailable in this demo.
               </p>
             </div>
           )}

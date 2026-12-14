@@ -112,21 +112,21 @@ const benefits = [
 const privacyPoints = [
   {
     icon: Lock,
-    title: 'Encrypted by design',
+    title: 'Encrypted in transit',
     description:
-      'A production deployment would encrypt data in transit and at rest with strict access control.',
+      'The hosted demo uses HTTPS to connect to the private GPU service.',
   },
   {
     icon: EyeOff,
-    title: 'Nothing sold or shared',
+    title: 'Demo inputs only',
     description:
-      'Your medical information is never used for advertising or shared with third parties.',
+      'Use approved, non-sensitive images and text with the hosted demo.',
   },
   {
     icon: Server,
-    title: 'Demo runs locally',
+    title: 'Access-controlled analysis',
     description:
-      'The public site offers a fictional sample. Live analysis requires the private GPU installation.',
+      'The fictional sample is open to everyone. Hosted GPU analysis requires a demo access code.',
   },
 ]
 

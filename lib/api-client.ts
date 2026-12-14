@@ -1,10 +1,21 @@
 import type { AnalysisResult, Explanation, Performance } from './analysis-types'
 
+export class ApiError extends Error {
+  constructor(message: string, readonly code?: string) {
+    super(message)
+  }
+}
+
+export type ModelHealth = { ready: boolean; demo_only: boolean; max_image_bytes: number }
+
 async function request<T>(route: string, options?: RequestInit): Promise<T> {
   const response = await fetch(`/api/${route}`, { cache: 'no-store', ...options })
   const data = await response.json().catch(() => null)
   if (!response.ok || data === null) {
-    throw new Error(data?.error ?? 'MedLumina could not complete the request.')
+    const fallback = response.status === 413
+      ? 'The upload exceeded the server limit. Choose a smaller file.'
+      : 'MedLumina could not complete the request.'
+    throw new ApiError(data?.error ?? fallback, data?.code)
   }
   return data as T
 }
@@ -18,7 +29,11 @@ function post<T>(route: string, payload: unknown, signal?: AbortSignal) {
 }
 
 export function checkHealth(signal?: AbortSignal) {
-  return request<{ ready: boolean }>('health', { signal })
+  return request<ModelHealth>('health', { signal })
+}
+
+export function authorizeDemo(code: string) {
+  return post<{ authorized: boolean }>('access', { code })
 }
 
 export function runAnalysis(image: File, signal: AbortSignal) {

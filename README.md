@@ -58,8 +58,8 @@ In a second terminal on the GPU host, check readiness with
 authorized browser on that host. With approved VS Code Remote SSH, forward
 **port 3000 only** as a **Private** port. Open the local HTTP forwarding address in
 the approved browser. Use an institution-approved viewing setup and only
-authorized demo inputs. The public Vercel build is sample-only after these
-changes are deployed.
+authorized demo inputs. This launcher uses loopback and runs independently of
+the hosted demo configuration.
 
 The launcher binds both services to loopback and keeps its bearer token
 outside this checkout. Proxy requests are same-origin. The backend keeps up
@@ -88,3 +88,66 @@ agreement with report-derived labels. The frozen image and prompt models
 provide similarity and phrase grounding. Classifier heatmaps use the active
 supervised head and are attribution views. This demo has no verified medicine
 reference or authorized connections for external LLMs, OCR, or visit history.
+
+## Hosted demo on the existing Vercel project
+
+The browser calls the same Next.js API routes. The deployed routes send
+requests over HTTPS to an approved cluster gateway. The existing FastAPI
+service and checkpoint stay on the GPU host. Use this deployment with approved,
+non-sensitive demo images and text only. The sign-in form uses a shared demo
+code, an eight-hour browser session, and case references scoped to that session.
+The fictional sample remains available without a code.
+
+### Cluster administrator handoff
+
+- Provide the approved machine-to-machine HTTPS base URL, including any path
+  prefix, and confirm that the existing Vercel project's functions may reach
+  it. If the cluster requires source IP allowlisting, provide the firewall
+  requirements so the Vercel project owner can configure compatible egress.
+- Route the operations in the private API table to the existing inference
+  service on port 8090. It listens on `127.0.0.1`, so the upstream connection
+  must originate in the service's network namespace or use an approved
+  cluster transport. Keep the raw service on loopback. The gateway must
+  preserve the request method, content type and length, bearer authorization,
+  and JSON response. Use a certificate trusted by the Vercel Node.js runtime
+  and allow up to 40 seconds for inference requests.
+- Coordinate the server-to-server bearer secret with the backend operator and
+  Vercel project owner using the institution's secret-sharing process. Confirm
+  that the GPU service and HTTPS route will be available during the demo, and
+  that gateway logs exclude authorization headers and request/response bodies.
+- Confirm which demo images and text may pass through Vercel. Use these inputs
+  for the hosted acceptance test.
+
+### Configure, verify, and release
+
+In the existing Vercel project's **Settings → Environment Variables**, add the
+values from the table for the integration branch's Preview environment. Add
+them to Production after the preview passes. Store the bearer token and demo
+code as sensitive variables and give the demo code to approved viewers through
+a separate channel. Environment changes take effect on the next deployment.
+
+| Server variable | Value |
+| --- | --- |
+| `MEDLUMINA_API_URL` | Approved HTTPS base URL, optionally including a path prefix. |
+| `MEDLUMINA_PRIVATE_TOKEN` | The bearer secret accepted by the cluster service. |
+| `MEDLUMINA_DEMO_ACCESS_CODE` | Separate random value, for example the output of `openssl rand -hex 32`. |
+
+Vercel uses the Next.js Node runtime for these routes. Hosted uploads default
+to 4 MiB to fit the standard function payload limit. To enable uploads up to
+20 MiB, use Vercel's [large request body beta](https://vercel.com/changelog/vercel-functions-now-support-request-bodies-up-to-20mib),
+including its 4 GB function memory requirement and
+`VERCEL_SUPPORT_LARGE_REQUEST_BODY=1`. The host advertises the configured
+upload limit to the existing UI. Cluster-only usage still accepts 20 MiB.
+
+1. Deploy `medlumina-live-integration` as a preview in the existing project.
+   Confirm `GET /api/health` requires demo access before sign-in.
+2. Open **Analyze my X-ray**, enter the demo code, and choose **X-ray Only**.
+   Confirm readiness, then analyze an approved demo image and check the
+   patient summary, calibrated probabilities, abstentions and prompt scores.
+3. Open **Visual Explanation** and verify that classifier attribution and
+   phrase grounding align with the preview. Check positive attribution with
+   the deletion comparison, the held-out performance panel, and a grounded
+   Q&A answer. Repeat with approved report text in **X-ray + Doctor’s Report**.
+4. Release the verified changes through the existing project's production
+   Git branch. Confirm sign-in and the workflow at
+   [the existing MedLumina URL](https://medlumina-ai-explanation-platform-chi.vercel.app/).
