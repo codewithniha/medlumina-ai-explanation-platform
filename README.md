@@ -49,6 +49,9 @@ npm run build
 bash backend/live/start.sh
 ```
 
+Running the launcher again reuses a healthy local instance. If a local port
+is occupied and readiness cannot be verified, the launcher reports the port.
+
 In a second terminal on the GPU host, check readiness with
 `curl -fsS http://127.0.0.1:3000/api/health`. The ready response reports CUDA,
 13 model outputs, and 5 supported findings. Use `http://127.0.0.1:3000` in an
