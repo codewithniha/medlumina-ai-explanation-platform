@@ -164,6 +164,8 @@ class AskResponse(BaseModel):
     # instead of a confidence badge silently going missing -- see
     # retriever.py's _hybrid_search docstring for the full reasoning.
     insufficient_session_data: bool = False
+    answer_method: str | None = None
+    report_version: int | None = None
 
 
 class SessionHistoryRequest(BaseModel):
@@ -400,6 +402,8 @@ def ask(req: AskRequest, user: dict = Depends(require_end_user), db=Depends(get_
         retrieved_kb_chunks=result.get("retrieved_kb_chunks", []),
         confidence=result.get("confidence"),
         insufficient_session_data=result.get("insufficient_session_data", False),
+        answer_method=result.get("answer_method"),
+        report_version=result.get("report_version"),
     )
 
 

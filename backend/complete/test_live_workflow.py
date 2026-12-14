@@ -205,6 +205,17 @@ def run():
                files={"image": ("damaged.png", b"invalid", "image/png")})
     answer = basic.call("POST", "/workspace/session/ask", json={"session_id": sid, "question": "Show my report"}).json()
     assert "Synthetic demonstration report" in answer["answer"]
+    image_reply = basic.call("POST", "/workspace/session/ask", json={
+        "session_id": sid, "question": "What does the X-ray show?",
+    }).json()
+    assert image_reply["answer_method"] == "stored_summary" and image_reply["report_version"] == 1
+    assert "Findings flagged for review" in image_reply["answer"]
+    pneumonia = basic.call("POST", "/workspace/session/ask", json={
+        "session_id": sid, "question": "What is pneumonia?",
+    }).json()
+    assert pneumonia["classification"] == "GENERAL_MEDICAL" and not pneumonia["retrieved_session_chunks"]
+    assert "lung infection" in pneumonia["answer"] and "nhlbi.nih.gov" in pneumonia["answer"]
+
     for question in ("what is crdiomaegay", "What is an enlarged heart?", "What does cardiomegaly mean?"):
         definition = basic.call("POST", "/workspace/session/ask", json={"session_id": sid, "question": question}).json()
         assert definition["classification"] == "GENERAL_MEDICAL" and not definition["retrieved_session_chunks"]
@@ -228,6 +239,26 @@ def run():
     basic.call("POST", "/workspace/patient/lookup", json={"patient_code": record["patient_code"]})
     stranger.call("POST", "/workspace/patient/lookup", 404, json={"patient_code": record["patient_code"]})
     print("Actual 13-output CUDA inference, both maps, held-out metrics, patient records, PDF text, local Q&A and visits passed.")
+    lexical_visit = basic.call("POST", "/workspace/session/start", json={
+        "doctor_report": (
+            "The endotracheal tube tip projects three centimeters above the carina.\n\n"
+            "The pleural spaces are clear, with no pleural effusion.\n\n"
+            "The cardiac silhouette is within normal limits."
+        ),
+    }).json()["session_id"]
+    ask = {"session_id": lexical_visit, "question": "Where is the tip of the breathing tube located?"}
+    result = basic.call("POST", "/workspace/session/ask", json=ask).json()
+    assert "three centimeters above the carina" in result["answer"], result
+    assert any("endotracheal tube" in chunk for chunk in result["retrieved_session_chunks"])
+    if os.getenv("MEDLUMINA_TEST_RAG") == "1":
+        assert result["answer_method"] == "hybrid_model_selected", result
+    stranger.call("POST", "/workspace/session/ask", 404, json=ask)
+    unknown = basic.call("POST", "/workspace/session/ask", json={
+        "session_id": lexical_visit, "question": "What is the stock price today?",
+    }).json()
+    assert unknown["answer_method"] in {"no_evidence", "no_reference"} and not unknown["retrieved_session_chunks"]
+    print("Natural X-ray question, sourced pneumonia definition, paraphrase retrieval, source selection and record isolation passed.")
+
 
     # The patient grants one saved visit to a distinct verified doctor and keeps control of access.
     share = f"/workspace/visits/{sid}/review-access"
@@ -272,6 +303,12 @@ def run():
     ask = {"session_id": sid, "question": "Show the current report"}
     result = basic.call("POST", "/workspace/session/ask", json=ask).json()
     assert "silver compass" in result["answer"] and "Synthetic demonstration report" not in result["answer"]
+    assert result["report_version"] == patient_report["version_no"]
+    approved_summary = basic.call("POST", "/workspace/session/ask", json={
+        "session_id": sid, "question": "What does the X-ray show?",
+    }).json()
+    assert approved_summary["report_version"] == patient_report["version_no"]
+    assert "Doctor-approved report" in approved_summary["answer"] and "silver compass" in approved_summary["answer"]
     # Model a stale search index with a unique old phrase so retrieval fails if it ignores versioning.
     with closing(auth_core.open_db()) as db, db:
         db.execute("UPDATE visit_search_versions SET version_no = 1 WHERE session_id = ?", (sid,))

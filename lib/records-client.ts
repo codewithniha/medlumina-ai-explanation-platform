@@ -23,6 +23,9 @@ export type AskQuestionResult = {
   answer: string
   confidence: number | null
   insufficient_session_data: boolean
+  retrieved_session_chunks: string[]
+  answer_method?: string | null
+  report_version?: number | null
 }
 
 export type PatientSessionSummary = {

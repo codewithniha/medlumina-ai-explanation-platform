@@ -7,13 +7,16 @@ workspace="$(dirname -- "$checkout")"
 state="${MEDLUMINA_COMPLETE_STATE:-$HOME/.local/share/medlumina-complete}"
 mkdir -p "$state/state"
 python="$workspace/.venv/bin/python"
-export PYTHONPATH="$state/deps:$checkout:$checkout/backend/module4:$workspace"
+export PYTHONPATH="$state/rag/deps:$state/deps:$checkout:$checkout/backend/module4:$workspace"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 NEXT_TELEMETRY_DISABLED=1
 if [[ -x "$state/ocr/root/usr/bin/tesseract" ]]; then
   export MEDLUMINA_TESSERACT="$state/ocr/root/usr/bin/tesseract"
   export MEDLUMINA_TESSERACT_LIB="$state/ocr/root/usr/lib/x86_64-linux-gnu"
   export MEDLUMINA_TESSDATA="$state/ocr/root/usr/share/tesseract-ocr/5/tessdata"
 fi
+export MEDLUMINA_E5_DIR="$state/rag/e5"
+export MEDLUMINA_LLAMA="$state/rag/llama/llama-server"
+export MEDLUMINA_ANSWER_MODEL="$state/rag/qwen.gguf"
 export MEDLUMINA_LOCAL_QA=1 MEDLUMINA_COMBINED=1 COOKIE_SECURE=true
 unset GEMINI_API_KEY MEDGEMMA_API_URL MEDLUMINA_API_URL
 export SESSION_DB_PATH="$state/state/visits.sqlite3"

@@ -12,7 +12,14 @@ import { askQuestion, askVisitQuestion, getSessionHistory, updateExplanationLeve
 import { mockReport } from '@/lib/mock-data'
 import { cn } from '@/lib/utils'
 
-type Turn = { question: string; answer?: string; error?: string; comparison?: boolean }
+type Turn = {
+  question: string
+  answer?: string
+  error?: string
+  comparison?: boolean
+  evidence?: string[]
+  version?: number | null
+}
 
 export function QAScreen() {
   const { session, stepEyebrow, navigate } = useApp()
@@ -25,10 +32,10 @@ export function QAScreen() {
   const bottom = useRef<HTMLDivElement>(null)
   const result = session.analysisResult
   const suggested = result ? [
-    'Summarize my image findings',
+    'What does the X-ray show?',
     ...result.findings.filter((row) => row.probability !== null).slice(0, 3).map((row) => `What did the model say about ${row.name}?`),
     ...(session.reportText || session.savedReport ? ['Show the current report'] : []),
-    ...(session.sessionId ? ['Compare my previous visits'] : []),
+    ...(session.sessionId ? ['What is pneumonia?', 'Compare my previous visits'] : []),
   ] : session.sample ? ['Summarize the fictional sample'] :
     session.savedReport ? ['Show the current report', 'Compare my previous visits'] : ['Can you explain my medicines?']
 
@@ -37,8 +44,9 @@ export function QAScreen() {
     let active = true
     if (session.sessionId) {
       void getSessionHistory(session.sessionId).then(({ turns }) => {
-        if (active) setTurns(turns.map(turn => ({ question: turn.question, answer: turn.answer,
-          comparison: turn.classification === 'TREND_COMPARISON' })))
+        if (active) setTurns((current) => current.length ? current : turns.map(turn => ({
+          question: turn.question, answer: turn.answer, comparison: turn.classification === 'TREND_COMPARISON',
+        })))
       }).catch(() => {})
     }
     return () => { active = false }
@@ -67,19 +75,23 @@ export function QAScreen() {
     try {
       let answer: string
       let comparison = false
+      let evidence: string[] | undefined
+      let version: number | null | undefined
       if (session.sample) {
         answer = question === suggested[0] ? mockReport.plainSummary : 'Sample Q&A illustrates the chat interface.'
       } else if (session.sessionId) {
         await updateExplanationLevel(session.sessionId, detailed ? 'detailed' : 'simple')
         const response = await askVisitQuestion(session.sessionId, question)
         answer = response.answer
+        evidence = response.retrieved_session_chunks
+        version = response.report_version
         comparison = response.classification === 'TREND_COMPARISON'
       } else {
         answer = (await askQuestion({
           case_id: result?.case_id, question, report: session.reportText, medicines: session.medicines, detailed,
         }, controller.signal)).answer
       }
-      if (!controller.signal.aborted) setTurns(previous => [...previous.slice(0, -1), { question, answer, comparison }])
+      if (!controller.signal.aborted) setTurns(previous => [...previous.slice(0, -1), { question, answer, comparison, evidence, version }])
     } catch (error) {
       if (!controller.signal.aborted) {
         setTurns((previous) => [...previous.slice(0, -1), {
@@ -104,7 +116,7 @@ export function QAScreen() {
             </div>
             <div className="max-h-[55vh] min-h-56 space-y-4 overflow-auto" aria-live="polite">
               {!turns.length && <p className="rounded-xl bg-muted/60 p-4 text-sm">
-                {result ? 'Ask for a summary, a model finding, or an explanation of the heatmap.' : 'Choose a suggested question to get started.'}
+                {result ? 'Ask what the X-ray shows, ask about a finding, or ask what a medical term means.' : 'Choose a suggested question to get started.'}
               </p>}
               {turns.map((turn, index) => (
                 <div key={index} className="space-y-2">
@@ -113,6 +125,16 @@ export function QAScreen() {
                   {(turn.answer || turn.error) && (
                     <p className={cn('max-w-[90%] whitespace-pre-wrap break-words rounded-xl bg-muted/60 px-4 py-3 text-sm',
                       turn.error && 'text-destructive')} role={turn.error ? 'alert' : undefined}>{turn.answer ?? turn.error}</p>
+                  )}
+                  {turn.evidence && turn.evidence.length > 0 && (
+                    <details className="max-w-[90%] rounded-xl border border-border/60 px-4 py-2 text-sm">
+                      <summary className="cursor-pointer text-muted-foreground">
+                        {turn.version ? 'Evidence · report version ' + turn.version : 'Evidence from your records'}
+                      </summary>
+                      <ul className="mt-2 space-y-2 whitespace-pre-wrap break-words">
+                        {turn.evidence.map((excerpt, i) => <li key={i}>{excerpt}</li>)}
+                      </ul>
+                    </details>
                   )}
                   {turn.answer && (
                     <Button variant="ghost" size="sm" onClick={() => void copyAnswer(turn.answer!)}>

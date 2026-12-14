@@ -11,6 +11,7 @@ from accounts_schema import init_accounts_schema
 import auth_core
 from dicom_store import init_dicom_schema
 from module4_api import app as workspace, ensure_kb_indexed
+from private_rag import local_answer_service
 from review_access import init_review_grants, router as review_router
 
 app = live.app
@@ -30,9 +31,10 @@ async def lifespan(application):
     init_dicom_schema()
     init_review_grants()
     ensure_kb_indexed()
-    async with original_lifespan(application):
-        workspace.state.live_service = application.state.service
-        yield
+    with local_answer_service():
+        async with original_lifespan(application):
+            workspace.state.live_service = application.state.service
+            yield
 
 
 app.router.lifespan_context = lifespan
