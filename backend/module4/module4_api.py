@@ -20,8 +20,9 @@ Run with: uvicorn module4_api:app --reload --port 8001
 
 from fastapi import Depends, FastAPI, HTTPException, File, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, JsonValue
 from contextlib import asynccontextmanager
+from threading import Lock
 import os
 import requests
 
@@ -54,6 +55,7 @@ else:
     from session_indexer import index_session_data
     from module4_pipeline import answer_question
 
+OCR_LOCK = Lock()
 MAX_REPORT_FILE_BYTES = 20 * 1024 * 1024  # 20MB -- matches lib/api-client.ts
 
 
@@ -96,7 +98,7 @@ app.add_middleware(
 
 class StartSessionRequest(BaseModel):
     doctor_report: str = Field(default="", max_length=12000)
-    xray_findings: dict[str, str] = Field(default_factory=dict, max_length=30)
+    xray_findings: dict[str, JsonValue] = Field(default_factory=dict, max_length=30)
     prescribed_medicines: list[str] = Field(default_factory=list, max_length=30)
     symptoms: str = Field(default="", max_length=1000)
     explanation_level: str = "simple"   # "simple" (default) or "detailed" -- FE-4
@@ -206,7 +208,7 @@ async def transcribe_report(image: UploadFile = File(...), user: dict = Depends(
             detail="Uploaded file must be an image (JPG/PNG/etc.) or a PDF.",
         )
 
-    file_bytes = await image.read()
+    file_bytes = await image.read(MAX_REPORT_FILE_BYTES + 1)
     if not file_bytes:
         raise HTTPException(status_code=400, detail="Uploaded file is empty.")
 
@@ -224,15 +226,21 @@ async def transcribe_report(image: UploadFile = File(...), user: dict = Depends(
         )
 
     if LOCAL_QA:
-        if not is_pdf:
-            raise HTTPException(503, "Image OCR requires an approved provider. Paste the report text or upload a text PDF.")
+        from starlette.concurrency import run_in_threadpool
+        from local_ocr import transcribe
+        if not OCR_LOCK.acquire(blocking=False):
+            raise HTTPException(429, "Another report is being read. Try again shortly.")
         try:
-            from pypdf import PdfReader
-            from io import BytesIO
-            reader = PdfReader(BytesIO(file_bytes))
-            extracted = "\n".join(page.extract_text() or "" for page in reader.pages[:5]).strip()[:12000]
-        except Exception as e:
-            raise HTTPException(422, "The PDF could not be read.") from e
+            extracted = await run_in_threadpool(transcribe, file_bytes, is_pdf)
+        except ValueError as error:
+            raise HTTPException(422, str(error)) from error
+        except TimeoutError as error:
+            raise HTTPException(504, str(error)) from error
+        except (RuntimeError, ImportError) as error:
+            detail = "Local PDF extraction is unavailable." if isinstance(error, ImportError) else str(error)
+            raise HTTPException(503, detail) from error
+        finally:
+            OCR_LOCK.release()
         return TranscribeReportResponse(extracted_text=extracted, found_text=bool(extracted))
     try:
         if is_pdf:

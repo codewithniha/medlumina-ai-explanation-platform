@@ -1,6 +1,9 @@
 'use client'
 
+import { useRef } from 'react'
+
 import {
+  Copy,
   Lightbulb,
   ScanEye,
   Pill,
@@ -42,11 +45,12 @@ function SummaryBlock({
 
 export function SummaryScreen() {
   const { toast } = useToast()
+  const documentRef = useRef<HTMLDivElement>(null)
   const { resetSession, session, stepEyebrow, navigate } = useApp()
   const isPrescription = session.inputMode === 'prescription_only'
 
   const result = session.analysisResult
-  const date = new Date().toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
+  const date = new Date(session.savedReport?.created_at ?? Date.now()).toLocaleDateString('en-US', { year: 'numeric', month: 'long', day: 'numeric' })
   const headerCards = [
     { label: 'Input type', value: isPrescription ? 'Medicine list' : 'Chest X-ray' },
     { label: 'Medicines', value: `${session.medicines.length} items` },
@@ -55,6 +59,17 @@ export function SummaryScreen() {
       { label: 'Abstentions', value: String(result.findings.filter((row) => ['possible', 'not_assessed'].includes(row.status)).length) },
     ] : []),
   ]
+
+  async function copySummary() {
+    const text = documentRef.current?.innerText.trim()
+    if (!text) return
+    try {
+      await navigator.clipboard.writeText(text)
+      toast({ title: 'Summary copied' })
+    } catch {
+      toast({ title: 'Clipboard unavailable', description: 'Select the summary text to copy it.' })
+    }
+  }
 
   return (
     <div className="mx-auto max-w-4xl">
@@ -67,7 +82,7 @@ export function SummaryScreen() {
       </div>
 
       {/* Printable document */}
-      <div className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm print:border-0 print:shadow-none">
+      <div ref={documentRef} className="overflow-hidden rounded-2xl border border-border bg-card shadow-sm print:border-0 print:shadow-none">
         {/* Document header */}
         <div className="border-b border-border bg-gradient-to-br from-primary/10 to-transparent px-6 py-6 sm:px-8">
           <div className="flex flex-wrap items-start justify-between gap-4">
@@ -112,8 +127,15 @@ export function SummaryScreen() {
         </div>
 
         <div className="px-6 py-1 sm:px-8">
-          <SummaryBlock icon={Lightbulb} title={isPrescription ? 'Medicine information' : 'Image analysis summary'}>
-            {session.sample ? 'This is a fictional sample session.' : result?.summary ?? 'A verified medicine reference is unavailable for this session.'}
+          {session.savedReport && (
+            <SummaryBlock icon={ScanEye} title={session.savedReport.structured.review_approved ? 'Doctor-approved report' :
+              session.savedReport.source === 'doctor_edit' ? 'Doctor-reviewed report' : 'Saved preliminary report'}>
+              <p className="text-xs">Version {session.savedReport.version_no}</p>
+              <p className="whitespace-pre-wrap break-words">{session.savedReport.report_text}</p>
+            </SummaryBlock>
+          )}
+          <SummaryBlock icon={Lightbulb} title={isPrescription ? 'Medicine information' : 'AI image analysis summary'}>
+            {session.sample ? 'This is a fictional sample session.' : result?.summary ?? (isPrescription ? 'Review the medicines and symptoms entered for this visit.' : 'Live model results are temporarily unavailable.')}
           </SummaryBlock>
           {session.reportText && (
             <SummaryBlock icon={ScanEye} title="Doctor’s report as entered">
@@ -127,12 +149,7 @@ export function SummaryScreen() {
                 {session.medicines.map((name) => (
                   <li key={name} className="flex gap-2">
                     <Activity className="mt-0.5 size-3.5 shrink-0 text-primary" />
-                    <span>
-                      <span className="font-medium text-foreground">{name}</span>{' '}
-                      <span className="text-foreground/70">
-                        (detailed purpose, dosage, and interactions aren&apos;t available yet in this demo)
-                      </span>
-                    </span>
+                    <span className="font-medium text-foreground">{name}</span>
                   </li>
                 ))}
               </ul>
@@ -152,11 +169,14 @@ export function SummaryScreen() {
       {/* Actions */}
       <div className="mt-6 flex flex-col gap-3 sm:flex-row print:hidden">
         {session.sessionId && <Button variant="outline" onClick={() => navigate("records")}>My Records</Button>}
-        {session.sample && (
+        {(session.sample || session.analyzed) && <>
           <Button variant="outline" className="gap-2" onClick={() => window.print()}>
-            <Printer className="size-4" /> Print fictional sample
+            <Printer className="size-4" /> {session.sample ? 'Print fictional sample' : 'Print or save as PDF'}
           </Button>
-        )}
+          <Button variant="outline" className="gap-2" onClick={() => void copySummary()}>
+            <Copy className="size-4" /> Copy summary
+          </Button>
+        </>}
         <Button
           variant="ghost"
           className="gap-2 sm:ml-auto"
@@ -170,9 +190,6 @@ export function SummaryScreen() {
         </Button>
       </div>
 
-      <p className="mt-6 rounded-xl bg-muted/60 p-4 text-center text-xs leading-relaxed text-muted-foreground print:hidden">
-        Live summaries stay within the private session. Printing is available for the fictional sample.
-      </p>
     </div>
   )
 }

@@ -2,8 +2,8 @@ import { NextRequest, NextResponse } from 'next/server'
 
 export const runtime = 'nodejs'
 
-const READ = /^(auth\/me|health|records|records\/[\w-]+\/visits|admin\/doctors|(?:doctor\/)?visits\/[a-f\d-]+(?:\/(?:files\/(?:xray|annotated|comparison)|dicom\/(?:original|deidentified|render)))?)$/i
-const WRITE = /^(auth\/(?:login|logout|register\/patient)|session\/(?:start|ask|history|explanation_level)|patient\/lookup|report\/transcribe|dicom\/convert|visits\/[a-f\d-]+\/analysis|doctor\/visits\/[a-f\d-]+\/edit\/findings|admin\/doctors\/[a-f\d-]+\/(?:approve|reject))$/i
+const READ = /^(auth\/me|health|records|records\/[\w-]+\/visits|admin\/doctors|doctor\/shared-visits|visits\/[a-f\d-]+\/review-access|(?:doctor\/)?visits\/[a-f\d-]+(?:\/(?:files\/(?:xray|annotated|comparison)|dicom\/(?:original|deidentified|render)))?)$/i
+const WRITE = /^(auth\/(?:login|logout|register\/patient)|session\/(?:start|ask|history|explanation_level)|patient\/lookup|report\/transcribe|dicom\/convert|visits\/[a-f\d-]+\/(?:analysis|review-access)|doctor\/visits\/[a-f\d-]+\/edit\/findings|admin\/doctors\/[a-f\d-]+\/(?:approve|reject))$/i
 
 function error(detail: string, status: number) {
   return NextResponse.json({ detail }, { status, headers: { 'Cache-Control': 'private, no-store' } })

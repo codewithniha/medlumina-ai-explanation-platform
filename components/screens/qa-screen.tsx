@@ -1,12 +1,13 @@
 'use client'
 
 import { useEffect, useRef, useState } from 'react'
-import { Activity, ArrowRight, Loader2, Send, Sparkles } from 'lucide-react'
+import { Activity, ArrowRight, Copy, Loader2, Send, Sparkles } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { PageHeader } from './page-header'
 import { useApp } from '@/lib/app-context'
+import { useToast } from '@/components/ui/toast'
 import { askQuestion, askVisitQuestion, getSessionHistory, updateExplanationLevel } from '@/lib/api-client'
 import { mockReport } from '@/lib/mock-data'
 import { cn } from '@/lib/utils'
@@ -15,6 +16,7 @@ type Turn = { question: string; answer?: string; error?: string; comparison?: bo
 
 export function QAScreen() {
   const { session, stepEyebrow, navigate } = useApp()
+  const { toast } = useToast()
   const [input, setInput] = useState('')
   const [detailed, setDetailed] = useState(false)
   const [turns, setTurns] = useState<Turn[]>([])
@@ -25,9 +27,10 @@ export function QAScreen() {
   const suggested = result ? [
     'Summarize my image findings',
     ...result.findings.filter((row) => row.probability !== null).slice(0, 3).map((row) => `What did the model say about ${row.name}?`),
-    ...(session.reportText ? ['Show the report I entered'] : []),
+    ...(session.reportText || session.savedReport ? ['Show the current report'] : []),
     ...(session.sessionId ? ['Compare my previous visits'] : []),
-  ] : session.sample ? ['Summarize the fictional sample'] : ['Can you explain my medicines?']
+  ] : session.sample ? ['Summarize the fictional sample'] :
+    session.savedReport ? ['Show the current report', 'Compare my previous visits'] : ['Can you explain my medicines?']
 
   useEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
@@ -43,6 +46,15 @@ export function QAScreen() {
   useEffect(() => {
     if (turns.length) bottom.current?.scrollIntoView({ block: 'nearest' })
   }, [turns])
+
+  async function copyAnswer(answer: string) {
+    try {
+      await navigator.clipboard.writeText(answer)
+      toast({ title: 'Answer copied' })
+    } catch {
+      toast({ title: 'Clipboard unavailable', description: 'Select the answer to copy its text.' })
+    }
+  }
 
   async function send(question: string) {
     question = question.trim()
@@ -83,7 +95,7 @@ export function QAScreen() {
   return (
     <div>
       <PageHeader eyebrow={stepEyebrow('qa')} title="Ask Questions"
-        description="Ask about the current image analysis or the report text you supplied." />
+        description="Ask about this visit’s current report, findings or entered medicines." />
       <div className="grid gap-6 lg:grid-cols-12">
         <Card className="lg:col-span-8">
           <CardContent className="p-5">
@@ -101,6 +113,11 @@ export function QAScreen() {
                   {(turn.answer || turn.error) && (
                     <p className={cn('max-w-[90%] whitespace-pre-wrap break-words rounded-xl bg-muted/60 px-4 py-3 text-sm',
                       turn.error && 'text-destructive')} role={turn.error ? 'alert' : undefined}>{turn.answer ?? turn.error}</p>
+                  )}
+                  {turn.answer && (
+                    <Button variant="ghost" size="sm" onClick={() => void copyAnswer(turn.answer!)}>
+                      <Copy className="size-3.5" /> Copy answer
+                    </Button>
                   )}
                 </div>
               ))}
@@ -124,12 +141,12 @@ export function QAScreen() {
               ))}
             </CardContent>
           </Card>
-          {result && (
+          {(result || session.sessionId) && (
             <Card>
               <CardContent className="p-5">
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={detailed} onChange={(event) => setDetailed(event.target.checked)} />
-                  Include calibrated probabilities in answers
+                  Include more report excerpts
                 </label>
               </CardContent>
             </Card>

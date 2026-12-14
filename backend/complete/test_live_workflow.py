@@ -8,7 +8,7 @@ import secrets
 
 import httpx
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 from pydicom.dataset import FileDataset, FileMetaDataset
 from pydicom.uid import ExplicitVRLittleEndian, SecondaryCaptureImageStorage, generate_uid
 
@@ -87,6 +87,15 @@ def dicom(im):
     return out.getvalue()
 
 
+def scanned_report(format):
+    im = Image.new("L", (1050, 350), "white")
+    ImageDraw.Draw(im).text((45, 45), "SYNTHETIC REPORT\nVerification phrase violet lantern.",
+                            fill="black", font=ImageFont.load_default(size=48))
+    with BytesIO() as out:
+        im.save(out, format=format)
+        return out.getvalue()
+
+
 def pdf():
     text = b"BT /F1 16 Tf 40 710 Td (Synthetic report: review marker) Tj ET"
     rows = [
@@ -155,6 +164,7 @@ def run():
     doctor.call("GET", "/workspace/doctor/visits/00000000-0000-0000-0000-000000000000", 403)
     basic.call("GET", "/workspace/admin/doctors", 403)
     admin.call("GET", "/workspace/admin/doctors?status=pending")
+    doctor.call("GET", "/workspace/doctor/shared-visits", 403)
     admin.call("POST", f"/workspace/admin/doctors/{doctor_user['user_id']}/approve",
                json={"checked_on_pmdc_register": True, "license_valid_upto": (auth_core.utcnow().date() + timedelta(days=30)).isoformat()})
     basic.call("POST", "/workspace/session/start", 403, json={}, headers={"X-CSRF-Token": "invalid"})
@@ -186,16 +196,104 @@ def run():
     transcript = basic.call("POST", "/workspace/report/transcribe",
                             files={"image": ("synthetic.pdf", pdf(), "application/pdf")}).json()
     assert "review marker" in transcript["extracted_text"]
-    basic.call("POST", "/workspace/report/transcribe", 503, files={"image": ("synthetic.png", pixels, "image/png")})
+    for kind, filetype in (("PNG", "image/png"), ("PDF", "application/pdf")):
+        transcript = basic.call("POST", "/workspace/report/transcribe", files={
+            "image": ("scan." + kind.lower(), scanned_report(kind), filetype),
+        }).json()
+        assert "violet lantern" in transcript["extracted_text"].lower(), transcript
+    basic.call("POST", "/workspace/report/transcribe", 422,
+               files={"image": ("damaged.png", b"invalid", "image/png")})
     answer = basic.call("POST", "/workspace/session/ask", json={"session_id": sid, "question": "Show my report"}).json()
     assert "Synthetic demonstration report" in answer["answer"]
     assert basic.call("POST", "/workspace/session/history", json={"session_id": sid}).json()["turns"]
     second, _ = save(basic, output, pixels, patient_code=record["patient_code"])
     assert second["patient_code"] == record["patient_code"]
-    assert basic.call("POST", "/workspace/session/ask", json={
+    comparison = basic.call("POST", "/workspace/session/ask", json={
         "session_id": second["session_id"], "question": "Compare previous visits",
-    }).json()["classification"] == "TREND_COMPARISON"
+    }).json()
+    assert comparison["classification"] == "TREND_COMPARISON" and len(comparison["retrieved_session_chunks"]) == 2
+    basic.call("POST", "/workspace/patient/lookup", json={"patient_code": record["patient_code"]})
+    stranger.call("POST", "/workspace/patient/lookup", 404, json={"patient_code": record["patient_code"]})
     print("Actual 13-output CUDA inference, both maps, held-out metrics, patient records, PDF text, local Q&A and visits passed.")
+
+    # The patient grants one saved visit to a distinct verified doctor and keeps control of access.
+    share = f"/workspace/visits/{sid}/review-access"
+    review = f"/workspace/doctor/visits/{sid}"
+    doctor_code = doctor_user["display_id"]
+    grant = {"doctor_code": doctor_code, "allow": True}
+    assert not basic.call("GET", share).json()["grants"]
+    basic.call("POST", share, 404, json={"doctor_code": "DR-000000", "allow": True})
+    stranger.call("POST", share, 404, json=grant)
+    doctor.call("POST", share, 404, json=grant)
+    doctor.call("GET", f"/workspace/visits/{sid}/files/xray", 404)
+    assert basic.call("POST", share, json=grant).json()["grants"][0]["doctor_code"] == doctor_code
+    assert [v["session_id"] for v in doctor.call("GET", "/workspace/doctor/shared-visits").json()["visits"]] == [sid]
+    doctor.call("GET", f"/workspace/doctor/visits/{second['session_id']}", 404)
+    doctor.call("GET", f"/workspace/records/{record['patient_code']}/visits", 404)
+    doctor.call("GET", f"/workspace/visits/{sid}", 404)
+    doctor.call("POST", "/workspace/session/ask", 404, json={"session_id": sid, "question": "Show report"})
+    assert doctor.call("GET", f"/workspace/visits/{sid}/files/xray").content == pixels
+    detail = doctor.call("GET", review).json()
+    assert detail["shared"] is True and detail["dicom"] is None
+    correction = {
+        "base_version_no": 1,
+        "decisions": {key: "confirm" for key in detail["report"]["structured"]["findings"]},
+        "added": ["Synthetic follow-up marker"],
+        "note": "The verified doctor recorded the silver compass correction.",
+    }
+    result = doctor.call("POST", review + "/edit/findings", json=correction).json()
+    assert result["index_ok"] and [x["version_no"] for x in result["versions"]] == [1, 2]
+    assert not result["report"]["structured"]["review_approved"]
+    result = doctor.call("POST", review + "/edit/findings", json={
+        "base_version_no": 2, "approve": True,
+        "decisions": {key: "confirm" for key in result["report"]["structured"]["findings"]},
+    }).json()
+    assert result["index_ok"] and [x["version_no"] for x in result["versions"]] == [1, 2, 3]
+    patient_report = basic.call("GET", f"/workspace/visits/{sid}").json()["report"]
+    assert patient_report["structured"]["review_approved"] and patient_report["version_no"] == 3
+    assert "silver compass" in patient_report["report_text"]
+    compared = basic.call("POST", "/workspace/session/ask", json={
+        "session_id": second["session_id"], "question": "Compare previous visits",
+    }).json()
+    assert "Listed only in the earlier report: synthetic follow up marker" in compared["answer"]
+    ask = {"session_id": sid, "question": "Show the current report"}
+    result = basic.call("POST", "/workspace/session/ask", json=ask).json()
+    assert "silver compass" in result["answer"] and "Synthetic demonstration report" not in result["answer"]
+    # Model a stale search index with a unique old phrase so retrieval fails if it ignores versioning.
+    with closing(auth_core.open_db()) as db, db:
+        db.execute("UPDATE visit_search_versions SET version_no = 1 WHERE session_id = ?", (sid,))
+        db.execute("INSERT INTO visit_search VALUES (?, 'obsolete_fixture', 'doctor_report', 'Obsolete synthetic archive marker.')", (sid,))
+    try:
+        result = basic.call("POST", "/workspace/session/ask", json=ask).json()
+        assert "silver compass" in result["answer"] and "Obsolete synthetic archive marker" not in result["answer"]
+        old = basic.call("POST", "/workspace/session/ask", json={"session_id": sid, "question": "obsolete archive marker"}).json()
+        assert not any("Obsolete synthetic archive marker" in text for text in old["retrieved_session_chunks"])
+    finally:
+        with closing(auth_core.open_db()) as db, db:
+            db.execute("DELETE FROM visit_search WHERE session_id = ? AND chunk_id = 'obsolete_fixture'", (sid,))
+            db.execute("UPDATE visit_search_versions SET version_no = 3 WHERE session_id = ?", (sid,))
+    assert not basic.call("POST", share, json={**grant, "allow": False}).json()["grants"]
+    doctor.call("GET", review, 404)
+    doctor.call("POST", review + "/edit/findings", 404, json=correction)
+    doctor.call("GET", f"/workspace/visits/{sid}/files/xray", 404)
+    assert basic.call("GET", f"/workspace/visits/{sid}").json()["report"] == patient_report
+    assert not doctor.call("GET", "/workspace/doctor/shared-visits").json()["visits"]
+    print("Patient consent, separate verified doctor correction and approval, version-bound Q&A, and access revocation passed.")
+
+    prescription = basic.call("POST", "/workspace/session/start", json={
+        "prescribed_medicines": ["Amoxicillin 500 mg", "Synthetic unknown"],
+        "symptoms": "Synthetic observation",
+    }).json()["session_id"]
+    drug_answer = basic.call("POST", "/workspace/session/ask", json={
+        "session_id": prescription, "question": "What is amoxicillin?",
+    }).json()
+    assert "medlineplus.gov" in drug_answer["answer"] and "penicillin-type" in drug_answer["answer"]
+    dose = basic.call("POST", "/workspace/session/ask", json={
+        "session_id": prescription, "question": "What amoxicillin dose should I take?",
+    }).json()
+    assert not dose["retrieved_session_chunks"]
+    assert basic.call("GET", f"/workspace/visits/{prescription}").json()["medicines"] == ["Amoxicillin 500 mg", "Synthetic unknown"]
+    print("Prescription-only record restoration, sourced general medicine information and dose restriction passed.")
 
     original = dicom(image())
     conversion = doctor.call("POST", "/workspace/dicom/convert",
@@ -229,6 +327,29 @@ def run():
                                 json={"session_id": dsid, "question": "Show the final report"}).json()
     assert "Synthetic doctor correction included" in edited_answer["answer"]
     assert "Synthetic demonstration report" not in edited_answer["answer"]
+    patient_conversion = basic.call("POST", "/workspace/dicom/convert",
+                                    files={"file": ("synthetic.dcm", original, "application/dicom")}).json()
+    patient_pixels = base64.b64decode(patient_conversion["image_base64"])
+    patient_dicom, _ = save(basic, analyze(basic, patient_pixels), patient_pixels, token=patient_conversion["dicom_token"])
+    dicom_sid = patient_dicom["session_id"]
+    dicom_share = f"/workspace/visits/{dicom_sid}/review-access"
+    basic.call("POST", dicom_share, json=grant)
+    assert doctor.call("GET", f"/workspace/doctor/visits/{dicom_sid}").json()["dicom"] is None
+    assert doctor.call("GET", f"/workspace/visits/{dicom_sid}/files/xray").content == patient_pixels
+    for kind in ("original", "deidentified", "render?center=128&width=256"):
+        doctor.call("GET", f"/workspace/visits/{dicom_sid}/dicom/{kind}", 404)
+
+    doctor_id = doctor_user["user_id"]
+    with closing(auth_core.open_db()) as db, db:
+        db.execute("UPDATE doctor_profiles SET license_valid_upto = '2000-01-01' WHERE user_id = ?", (doctor_id,))
+    doctor.call("GET", "/workspace/doctor/shared-visits", 403)
+    basic.call("POST", dicom_share, 404, json=grant)
+    admin.call("POST", f"/workspace/admin/doctors/{doctor_id}/reject", json={"reason": "Synthetic workflow test"})
+    rejected = admin.call("GET", "/workspace/admin/doctors?status=rejected").json()["doctors"]
+    assert any(row["user_id"] == doctor_id for row in rejected)
+    basic.call("POST", dicom_share, json={**grant, "allow": False})
+    print("Shared DICOM exposes only the rendered visit, and licence expiry and rejection remove doctor access.")
+
     basic.call("POST", "/workspace/auth/logout")
     basic.call("GET", "/workspace/records", 401)
     print("Doctor report review, DICOM retention/download/de-identification/windowing, circle edits, version conflict, re-index and logout passed.")

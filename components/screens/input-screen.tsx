@@ -194,7 +194,7 @@ export function InputScreen() {
     try {
       const result = await transcribeReport(file)
       if (result.found_text) setReportText(result.extracted_text)
-      else toast({ title: 'No selectable text', description: 'Paste your report text to continue.' })
+      else toast({ title: 'No report text was detected', description: 'Paste your report text to continue.' })
     } catch (error) {
       toast({ title: 'Could not read the report', description: error instanceof Error ? error.message : undefined })
     } finally {
@@ -231,7 +231,7 @@ export function InputScreen() {
       }
       if (controller.signal.aborted) return
       setSession({
-        sessionId: visit.session_id, patientCode: visit.patient_code, reviewedReport: null,
+        sessionId: visit.session_id, patientCode: visit.patient_code, savedReport: null,
         analyzed: true, analysisResult: result, reportText: report,
         medicines: [...new Set([...medicines, ...pendingMedicines])].slice(0, 30), symptoms: symptoms.trim(),
       })
@@ -578,11 +578,11 @@ export function InputScreen() {
                 className="min-h-32"
               />
               <p className="mt-1.5 text-xs text-muted-foreground">
-                Paste authorized text or extract text from a PDF. Review the text before analyzing.
+                Upload a PDF (first five pages) or an image of printed English text. Review the extracted text before analyzing.
               </p>
               <label className="mt-3 block text-sm">
-                {readingReport ? 'Reading report…' : 'Upload report PDF'}
-                <input className="mt-2 block" type="file" aria-label="Upload report PDF" accept="application/pdf,.pdf"
+                {readingReport ? 'Reading report…' : 'Upload report file'}
+                <input className="mt-2 block" type="file" aria-label="Upload report file" accept="application/pdf,image/png,image/jpeg,image/webp"
                   disabled={readingReport} onChange={(event) => {
                     const file = event.target.files?.[0]
                     if (file) void extractReport(file)

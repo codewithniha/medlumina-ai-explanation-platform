@@ -1,5 +1,6 @@
 'use client'
 
+import { useAuth } from '@/lib/auth-context'
 import { useEffect, useState } from 'react'
 import { ArrowLeft, Download, FolderOpen, Loader2, Pencil, Plus, Stethoscope, Trash2, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -15,10 +16,12 @@ import {
   fetchVisitImageUrl,
   getDoctorVisit,
   listRecords,
+  listSharedVisits,
   listVisits,
   renderDicom,
   type DoctorVisitView,
   type RecordSummary,
+  type SharedVisit,
   type VisitListItem,
 } from '@/lib/api-client'
 
@@ -68,6 +71,8 @@ function keyOf(name: string): string {
 // record belongs to it. The owner can confirm or remove each finding, add one
 // the AI missed, and write a note. Saving makes a NEW report version; the AI's stays in the history.
 export function DoctorScreen() {
+  const { user } = useAuth()
+  const [shared, setShared] = useState<SharedVisit[]>([])
   const [records, setRecords] = useState<RecordSummary[] | null>(null)
   const [openRecord, setOpenRecord] = useState<RecordSummary | null>(null)
   const [visits, setVisits] = useState<VisitListItem[] | null>(null)
@@ -87,6 +92,7 @@ export function DoctorScreen() {
   const [added, setAdded] = useState<string[]>([])
   const [addText, setAddText] = useState('')
   const [note, setNote] = useState('')
+  const [approved, setApproved] = useState(false)
   const [saving, setSaving] = useState(false)
   // Circle editing (step 6b-2): draft circles per finding, the snapshot taken when editing began,
   // which finding new circles go to, and which circle is selected.
@@ -98,6 +104,9 @@ export function DoctorScreen() {
   const [savedMsg, setSavedMsg] = useState<string | null>(null)
 
   useEffect(() => {
+    listSharedVisits()
+      .then(setShared)
+      .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not load shared visits.'))
     listRecords()
       .then(setRecords)
       .catch((e: unknown) => setError(e instanceof Error ? e.message : 'Could not load records.'))
@@ -171,7 +180,7 @@ export function DoctorScreen() {
     return { xray, annotated, comparison }
   }
 
-  async function openReview(v: VisitListItem) {
+  async function openReview(v: Pick<VisitListItem, 'session_id'>) {
     setLoadingVisit(v.session_id)
     setError(null)
     try {
@@ -253,7 +262,8 @@ export function DoctorScreen() {
     setSelected(null)
     setAdded([])
     setAddText('')
-    setNote('')
+    setNote(review?.report?.structured.doctor_note ?? '')
+    setApproved(false)
     setEditError(null)
     setSavedMsg(null)
     setEditing(true)
@@ -292,6 +302,7 @@ export function DoctorScreen() {
         decisions,
         added,
         note: note.trim() ? note.trim() : null,
+        approve: approved,
         ...(Object.keys(changedCircles).length > 0 ? { regions: changedCircles } : {}),
       })
       // The highlighted picture may have been redrawn for the new version: load the pictures again.
@@ -302,9 +313,7 @@ export function DoctorScreen() {
       setEditing(false)
       setSavedMsg(
         `Saved as version ${updated.report?.version_no}. The earlier version is kept in the history.` +
-          (updated.index_ok === false
-            ? ' Warning: the Q&A search could not be updated yet, so questions may still use older wording. Saving again retries it.'
-            : ''),
+          (updated.report?.structured.review_approved ? ' Approved for the patient.' : ''),
       )
     } catch (e) {
       if (e instanceof ApiError && e.status === 409) {
@@ -328,6 +337,7 @@ export function DoctorScreen() {
   }
 
   function closeReview() {
+    if (review?.shared) void listSharedVisits().then(setShared).catch(() => setShared([]))
     setEditing(false)
     setSavedMsg(null)
     setReview(null)
@@ -662,6 +672,10 @@ export function DoctorScreen() {
                         <p className="text-right text-xs text-muted-foreground">{note.length}/{MAX_NOTE}</p>
                       </div>
 
+                      <label className="flex items-center gap-2 text-sm">
+                        <input type="checkbox" checked={approved} onChange={(event) => setApproved(event.target.checked)} />
+                        Approve this report for the patient
+                      </label>
                       {editError && (
                         <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-sm text-destructive">
                           {editError}
@@ -671,7 +685,8 @@ export function DoctorScreen() {
                         <Button
                           className="h-9"
                           onClick={() => void saveEdit()}
-                          disabled={saving || !(Object.values(decisions).some((d) => d === 'remove') || added.length > 0 || note.trim() !== '' || Object.keys(changedCircles).length > 0)}
+                          disabled={saving || !((approved && !s?.review_approved) || Object.values(decisions).some((d) => d === 'remove') ||
+                            added.length > 0 || note.trim() !== (s?.doctor_note ?? '') || Object.keys(changedCircles).length > 0)}
                         >
                           {saving && <Loader2 className="size-4 animate-spin" />}
                           Save as new version
@@ -755,7 +770,7 @@ export function DoctorScreen() {
                     <p className="text-sm font-medium">Report</p>
                     <Badge variant="muted">
                       Version {review.report.version_no} ·{' '}
-                      {review.report.source === 'ai' ? 'AI generated' : 'Edited'}
+                      {s?.review_approved ? 'Doctor approved' : review.report.source === 'ai' ? 'AI generated' : 'Edited'}
                     </Badge>
                   </div>
                   <p className="whitespace-pre-wrap text-sm leading-relaxed">{review.report.report_text}</p>
@@ -793,12 +808,28 @@ export function DoctorScreen() {
 
       {!openRecord && (
         <>
+          <section className="mb-5 space-y-3">
+            <h2 className="font-semibold">Shared with me</h2>
+            {user?.display_id && <p className="text-sm text-muted-foreground">Your doctor account code <span className="font-mono text-foreground">{user.display_id}</span></p>}
+            {shared.length === 0 && <p className="text-sm text-muted-foreground">No patient-shared visits.</p>}
+            {shared.map((visit) => (
+              <Card key={visit.session_id}><CardContent className="flex flex-wrap items-center justify-between gap-3 p-4">
+                <div>
+                  <p className="text-sm font-medium">{visit.patient_code}</p>
+                  <p className="text-xs text-muted-foreground">{when(visit.created_at)} · Version {visit.version_no}</p>
+                </div>
+                <Button variant="outline" disabled={loadingVisit === visit.session_id} onClick={() => void openReview(visit)}>
+                  Review shared visit
+                </Button>
+              </CardContent></Card>
+            ))}
+          </section>
           {records === null && !error && (
             <div className="flex items-center gap-2 text-sm text-muted-foreground">
               <Loader2 className="size-4 animate-spin" /> Loading records…
             </div>
           )}
-          {records !== null && records.length === 0 && (
+          {records !== null && records.length === 0 && shared.length === 0 && (
             <Card>
               <CardContent className="space-y-2 p-6">
                 <p className="font-medium">Nothing to review yet</p>

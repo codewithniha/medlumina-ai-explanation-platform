@@ -98,7 +98,7 @@ def reindex_final_version(db, session_id: str) -> dict:
 
     if os.getenv("MEDLUMINA_LOCAL_QA") == "1":
         from local_qa import replace_report
-        removed = replace_report(db, session_id, zip(ids, docs, metas))
+        removed = replace_report(db, session_id, row["version_no"], zip(ids, docs, metas))
         return {"version_no": row["version_no"], "chunks": len(docs), "removed_old": removed}
 
     # Imported here so that merely importing this module never needs the vector database.

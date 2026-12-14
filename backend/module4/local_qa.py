@@ -1,12 +1,15 @@
 """Local retrieval over records, with no outbound model or report transmission."""
+import json
 import re
 from contextlib import closing
+from pathlib import Path
 
 from auth_core import open_db
-from rag_reindex import report_chunks
+from rag_reindex import build_chunks, report_chunks
 from session_store import get_explanation_level, log_turn
 
 REPORT_SOURCES = ("doctor_report", "xray_finding")
+MEDICINES = json.loads((Path(__file__).resolve().parents[2] / "lib" / "medicine-references.json").read_text())
 STOP = set("a an and are about can did do how i is it me my of on please say should the to what which with you".split())
 
 
@@ -17,15 +20,21 @@ def init_search():
             chunk_id TEXT NOT NULL, source TEXT NOT NULL, document TEXT NOT NULL,
             PRIMARY KEY (session_id, chunk_id)
         )""")
+        db.execute("""CREATE TABLE IF NOT EXISTS visit_search_versions (
+            session_id TEXT PRIMARY KEY REFERENCES sessions(session_id) ON DELETE CASCADE,
+            version_no INTEGER NOT NULL
+        )""")
 
 
-def replace_report(db, session_id, entries):
+def replace_report(db, session_id, version_no, entries):
     removed = db.execute(
         "DELETE FROM visit_search WHERE session_id = ? AND source IN (?, ?)",
         (session_id, *REPORT_SOURCES),
     ).rowcount
     db.executemany("INSERT INTO visit_search VALUES (?, ?, ?, ?)",
                    ((session_id, key, meta["source"], doc) for key, doc, meta in entries))
+    db.execute("""INSERT INTO visit_search_versions VALUES (?, ?)
+        ON CONFLICT(session_id) DO UPDATE SET version_no = excluded.version_no""", (session_id, version_no))
     return removed
 
 
@@ -46,36 +55,75 @@ def _terms(text):
 
 
 def _trend(db, session_id):
-    visits = db.execute("""SELECT s.created_at, v.report_text
+    visits = db.execute("""SELECT s.created_at, v.report_text, v.structured_findings
         FROM sessions s JOIN report_versions v ON v.session_id = s.session_id AND v.is_final = 1
         WHERE s.patient_id = (SELECT patient_id FROM sessions WHERE session_id = ?)
         ORDER BY s.created_at DESC LIMIT 2""", (session_id,)).fetchall()
     if len(visits) < 2:
         return "At least two saved image visits in this record are needed for a comparison.", []
-    return "Saved report comparison\n\n" + "\n\n".join(
+    latest, earlier = [set(json.loads(row["structured_findings"]).get("findings", {})) for row in visits]
+    added = ", ".join(label.replace("_", " ") for label in sorted(latest - earlier))
+    removed = ", ".join(label.replace("_", " ") for label in sorted(earlier - latest))
+    changes = "\n".join(filter(None, [
+        f"Listed only in the later report: {added}." if added else "",
+        f"Listed only in the earlier report: {removed}." if removed else "",
+    ])) or "The same finding names are listed in both reports."
+    excerpts = "\n\n".join(
         f"{row['created_at'][:16].replace('T', ' ')} UTC\n{row['report_text'][:1500]}"
         for row in reversed(visits)
-    ), [row["report_text"] for row in visits]
+    )
+    return f"Saved report comparison\n\n{changes}\n\n{excerpts}", [row["report_text"] for row in visits]
+
+
+def _medicine_reference(name):
+    normalized = re.sub(r"\s+\d+(?:\.\d+)?\s*(?:mg|mcg|g)$", "", name.strip().lower())
+    return next((item for item in MEDICINES.values() if normalized in item["aliases"]), None)
+
+
+def _current_sources(db, session_id):
+    final = db.execute("""SELECT v.version_no, v.report_text, v.structured_findings, i.version_no AS indexed_version
+        FROM report_versions v LEFT JOIN visit_search_versions i ON v.session_id = i.session_id
+        WHERE v.session_id = ? AND v.is_final = 1""", (session_id,)).fetchone()
+    rows = db.execute(
+        "SELECT source, document FROM visit_search WHERE session_id = ? ORDER BY chunk_id",
+        (session_id,),
+    ).fetchall()
+    if final is None or final["version_no"] == final["indexed_version"]:
+        return rows
+    # Read the current report from the same SQLite snapshot when indexing is delayed or fails.
+    rows = [row for row in rows if row["source"] not in REPORT_SOURCES]
+    _, docs, metas = build_chunks(
+        session_id, final["version_no"], final["report_text"], json.loads(final["structured_findings"]),
+    )
+    rows.extend({"source": meta["source"], "document": doc} for doc, meta in zip(docs, metas))
+    return rows
 
 
 def answer_question(session_id, question):
     words = _terms(question)
     detailed = get_explanation_level(session_id) == "detailed"
     with closing(open_db()) as db:
+        db.execute("BEGIN")
         if words & {"trend", "compare", "previous", "changed", "change", "visits"}:
             classification = "TREND_COMPARISON"
             answer, evidence = _trend(db, session_id)
         else:
-            records = db.execute(
-                "SELECT source, document FROM visit_search WHERE session_id = ? ORDER BY chunk_id",
-                (session_id,),
-            ).fetchall()
-            if words & {"dose", "medication", "medications", "medicine", "medicines", "treat", "treatment"}:
-                evidence = [row["document"] for row in records if row["source"] == "medicine"]
-                answer = ("Medicines entered: " + ", ".join(evidence) + ". " if evidence else "") + \
-                    "This record cannot establish a dose or treatment plan."
-            elif words & {"diagnose", "diagnosis", "urgent", "severity", "safe", "cause"}:
-                answer, evidence = "This record cannot establish a diagnosis, cause, severity, or urgency.", []
+            records = _current_sources(db, session_id)
+            medicines = [row["document"] for row in records if row["source"] == "medicine"]
+            named = [name for name in medicines if (reference := _medicine_reference(name)) and
+                     words.intersection(reference["aliases"])]
+            if words & {"dose", "dosage", "treat", "treatment", "interactions", "interaction",
+                        "diagnose", "diagnosis", "urgent", "severity", "safe", "cause"}:
+                answer = "This record cannot establish a diagnosis, urgency, medication safety, or treatment plan."
+                evidence = []
+            elif named or words & {"medication", "medications", "medicine", "medicines", "prescription"}:
+                selected = named or medicines
+                evidence = []
+                for name in selected:
+                    reference = _medicine_reference(name)
+                    evidence.append(f'{name}: {reference["purpose"]} Source: {reference["url"]}' if reference
+                                    else f"{name}: no general reference available.")
+                answer = "\n\n".join(evidence) if evidence else "No medicines were entered for this visit."
             else:
                 if words & {"summary", "summarize", "report", "findings", "results"}:
                     matches = [row["document"] for row in records if row["source"] == "doctor_report"]

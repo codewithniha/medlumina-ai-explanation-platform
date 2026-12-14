@@ -68,6 +68,7 @@ class FindingsEditIn(BaseModel):
     decisions: dict[str, Literal["confirm", "remove"]] = Field(default_factory=dict, max_length=60)
     added: list[str] = Field(default_factory=list, max_length=10)
     note: str | None = Field(default=None, max_length=2000)
+    approve: bool = False
     # 6b-2: the doctor's FINAL circles for findings whose circles they changed ({finding: [circles]}).
     # A finding that is not listed keeps the circles it has. An empty list means "no circle".
     regions: dict[str, Annotated[list[RegionEdit], Field(max_length=MAX_REGIONS)]] = Field(default_factory=dict, max_length=60)
@@ -223,7 +224,9 @@ def apply_findings_edit(db, user: dict, session_id: str, edit: FindingsEditIn) -
             raise EditError(422, f"'{label(n)}' is already in the list.")
         added.append(n)
 
-    note = (edit.note or "").strip() or None
+    old_note = old.get("doctor_note")
+    note = ((edit.note or "").strip() or None) if "note" in edit.model_fields_set else old_note
+    note_changed = note != old_note
     removed_now = [k for k, d in edit.decisions.items() if d == "remove"]
 
     new_findings: dict = {}
@@ -234,7 +237,7 @@ def apply_findings_edit(db, user: dict, session_id: str, edit: FindingsEditIn) -
         new_findings[n] = {"method": "doctor", "doctor_status": "added"}
 
     region_changes = _apply_region_edits(db, session_id, old_findings, new_findings, edit.regions)
-    if not removed_now and not added and note is None and not region_changes:
+    if not removed_now and not added and not note_changed and not region_changes and (not edit.approve or old.get("review_approved")):
         raise EditError(422, "No changes to save: confirm-all with no additions, no circle changes and no note.")
 
     keep_viz = [d for d in old.get("diseases_visualized", []) if d in new_findings]
@@ -242,8 +245,9 @@ def apply_findings_edit(db, user: dict, session_id: str, edit: FindingsEditIn) -
         **{k: v for k, v in old.items() if k not in ("findings", "diseases_visualized", "removed_findings", "doctor_note", "edited_from_version", "images_stale")},
         "findings": new_findings,
         "diseases_visualized": keep_viz,
-        "removed_findings": sorted(set(old.get("removed_findings", [])) | set(removed_now)),
+        "removed_findings": sorted((set(old.get("removed_findings", [])) | set(removed_now)) - new_findings.keys()),
         "doctor_note": note,
+        "review_approved": edit.approve,
         "edited_from_version": cur["version_no"],
     }
     new_text = build_report_text(new_findings, note)
@@ -276,7 +280,7 @@ def apply_findings_edit(db, user: dict, session_id: str, edit: FindingsEditIn) -
             before={"version_no": cur["version_no"], "findings": sorted(old_findings),
                     "text_sha": _digest(cur["report_text"]), "circles": _region_summary(old_findings)},
             after={"version_no": new_no, "findings": sorted(new_findings), "removed": removed_now, "added": added,
-                   "note_added": note is not None, "text_sha": _digest(new_text), "picture": picture,
+                   "approved": edit.approve, "note_changed": note_changed, "text_sha": _digest(new_text), "picture": picture,
                    "circles_changed": region_changes, "circles": _region_summary(new_findings)})
         db.commit()
     except sqlite3.IntegrityError as e:

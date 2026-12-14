@@ -11,6 +11,7 @@ from accounts_schema import init_accounts_schema
 import auth_core
 from dicom_store import init_dicom_schema
 from module4_api import app as workspace, ensure_kb_indexed
+from review_access import init_review_grants, router as review_router
 
 app = live.app
 app.state.complete_workspace = True
@@ -27,6 +28,7 @@ original_lifespan = app.router.lifespan_context
 async def lifespan(application):
     init_accounts_schema()
     init_dicom_schema()
+    init_review_grants()
     ensure_kb_indexed()
     async with original_lifespan(application):
         workspace.state.live_service = application.state.service
@@ -36,6 +38,7 @@ async def lifespan(application):
 app.router.lifespan_context = lifespan
 workspace.docs_url = None
 workspace.openapi_url = None
+workspace.include_router(review_router)
 app.mount("/workspace", workspace)
 
 

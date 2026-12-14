@@ -4,3 +4,4 @@ python-dotenv>=1
 pydicom>=3
 python-multipart>=0.0.9
 pypdf>=5
+pypdfium2>=4.30,<6

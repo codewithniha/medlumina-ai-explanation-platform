@@ -176,16 +176,27 @@ async def save_analysis(
 
 
 @router.get("/visits/{session_id}")
-def get_visit(session_id: str, user: dict = Depends(require_end_user), db=Depends(get_db)):
+def get_visit(session_id: str, request: Request, user: dict = Depends(require_end_user), db=Depends(get_db)):
     _owned_visit_or_404(db, user, session_id)
     view = visit_store.get_visit_view(db, session_id)
     view["dicom"] = dicom_store.public_meta(db, session_id)
+    if getattr(request.app.state, "live_service", None) is not None:
+        entered = db.execute("""SELECT source, document FROM visit_search
+            WHERE session_id = ? AND source IN ('medicine', 'symptoms')
+            ORDER BY CAST(SUBSTR(chunk_id, 9) AS INTEGER)""", (session_id,)).fetchall()
+        view["medicines"] = [r["document"] for r in entered if r["source"] == "medicine"]
+        view["symptoms"] = next((r["document"] for r in entered if r["source"] == "symptoms"), "")
     return view
 
 
 @router.get("/visits/{session_id}/files/{kind}")
-def get_visit_file(session_id: str, kind: str, user: dict = Depends(require_end_user), db=Depends(get_db)):
-    _owned_visit_or_404(db, user, session_id)
+def get_visit_file(session_id: str, kind: str, request: Request, user: dict = Depends(require_end_user), db=Depends(get_db)):
+    if getattr(request.app.state, "live_service", None) is not None and not session_is_owned(db, user, session_id):
+        from review_access import session_can_review
+        if not visit_store.valid_session_id(session_id) or not session_can_review(db, user, session_id):
+            raise HTTPException(404, "Visit not found.")
+    else:
+        _owned_visit_or_404(db, user, session_id)
     found = visit_store.find_file(db, session_id, kind)
     if found is None:
         raise HTTPException(status_code=404, detail="Image not found.")
@@ -214,6 +225,7 @@ def list_visits(patient_code: str, user: dict = Depends(require_end_user), db=De
         visits.append({
             "session_id": r["session_id"], "created_at": r["created_at"],
             "has_report": r["version_no"] is not None, "version_no": r["version_no"],
+            "review_approved": structured.get("review_approved", False),
             "has_dicom": dicom_store.has_original(db, r["session_id"]),
             "diseases_visualized": structured.get("diseases_visualized", []),
         })

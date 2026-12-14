@@ -302,6 +302,7 @@ export type DicomMeta = {
 }
 
 export type VisitListItem = {
+  review_approved?: boolean
   has_dicom?: boolean
   session_id: string
   created_at: string
@@ -313,6 +314,8 @@ export type VisitListItem = {
 export type VisitImageKind = 'xray' | 'annotated' | 'comparison'
 
 export type VisitView = {
+  medicines?: string[]
+  symptoms?: string
   visit: { session_id: string; patient_code: string; created_at: string; explanation_level: string }
   report: null | {
     version_no: number
@@ -329,6 +332,7 @@ export type VisitView = {
       entered_report?: string
       // Added by a doctor edit (step 6a)
       removed_findings?: string[]
+      review_approved?: boolean
       doctor_note?: string | null
       edited_from_version?: number
       // true = the highlighted pictures are still the AI's original (no circle positions were saved)
@@ -401,6 +405,33 @@ export async function listVisits(patientCode: string): Promise<VisitListItem[]> 
   return ((await res.json()) as { visits: VisitListItem[] }).visits
 }
 
+export type ReviewGrant = { doctor_code: string; full_name: string; granted_at: string }
+export type SharedVisit = {
+  session_id: string; patient_code: string; created_at: string; version_no: number
+  source: 'ai' | 'doctor_edit'
+}
+
+async function fetchReviewAccess(sessionId: string, change?: { doctor_code: string; allow: boolean }) {
+  const path = '/visits/' + encodeURIComponent(sessionId) + '/review-access'
+  const res = await module4Fetch(path, change ? { json: change } : undefined)
+  if (!res.ok) throw await editFailure(res)
+  return ((await res.json()) as { grants: ReviewGrant[] }).grants
+}
+
+export function getReviewAccess(sessionId: string) {
+  return fetchReviewAccess(sessionId)
+}
+
+export function setReviewAccess(sessionId: string, doctorCode: string, allow: boolean) {
+  return fetchReviewAccess(sessionId, { doctor_code: doctorCode, allow })
+}
+
+export async function listSharedVisits(): Promise<SharedVisit[]> {
+  const res = await module4Fetch('/doctor/shared-visits')
+  if (!res.ok) throw await failFromResponse(res)
+  return ((await res.json()) as { visits: SharedVisit[] }).visits
+}
+
 export async function getVisit(sessionId: string): Promise<VisitView> {
   const res = await module4Fetch(`/visits/${encodeURIComponent(sessionId)}`)
   if (!res.ok) throw await failFromResponse(res)
@@ -434,7 +465,7 @@ export type VersionInfo = {
 // canvas_px = side of the square (the X-ray padded to a square) that circles are measured on; null if unreadable.
 // index_ok is only present on the reply to a save: false means the report was saved but the
 // question-answering search could not be refreshed yet (it retries on the next save).
-export type DoctorVisitView = VisitView & { versions: VersionInfo[]; canvas_px: number | null; index_ok?: boolean }
+export type DoctorVisitView = VisitView & { shared?: boolean; versions: VersionInfo[]; canvas_px: number | null; index_ok?: boolean }
 
 // Only a PMDC-verified doctor gets an answer here; everyone else is refused by the SERVER (403).
 export async function getDoctorVisit(sessionId: string): Promise<DoctorVisitView> {
@@ -448,6 +479,7 @@ export type FindingsEdit = {
   base_version_no: number                              // the version the doctor was looking at
   decisions: Record<string, 'confirm' | 'remove'>      // one decision for EVERY current finding
   added: string[]                                      // findings the AI missed (names)
+  approve?: boolean
   note: string | null                                  // the doctor's own words
   // Circles the doctor changed, per finding that stays: {finding: [{center_xy, radius_px}]}, in pixels of
   // the square-padded X-ray. Findings not listed keep their circles; an empty list means "no circle".

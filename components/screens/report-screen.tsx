@@ -461,6 +461,17 @@ function EnteredReport({ report }: { report: string }) {
   )
 }
 
+function SavedReport({ report }: { report: NonNullable<ReturnType<typeof useApp>['session']['savedReport']> }) {
+  return (
+    <Card><CardContent className="space-y-2 p-5">
+      <h3 className="font-semibold">{report.structured.review_approved ? 'Doctor-approved report' :
+        report.source === 'doctor_edit' ? 'Doctor-reviewed report' : 'Saved preliminary report'}</h3>
+      <p className="text-xs text-muted-foreground">Version {report.version_no}</p>
+      <p className="whitespace-pre-wrap text-sm">{report.report_text}</p>
+    </CardContent></Card>
+  )
+}
+
 function LiveReport({ result }: { result: AnalysisResult }) {
   const { navigate, stepEyebrow, session } = useApp()
   const [performance, setPerformance] = useState<Performance | null>(null)
@@ -493,12 +504,7 @@ function LiveReport({ result }: { result: AnalysisResult }) {
               <p className="text-sm leading-relaxed text-muted-foreground">{result.summary}</p>
             </CardContent>
           </Card>
-          {session.reviewedReport && (
-            <Card><CardContent className="space-y-2 p-5">
-              <h3 className="font-semibold">Doctor-reviewed report</h3>
-              <p className="whitespace-pre-wrap text-sm">{session.reviewedReport}</p>
-            </CardContent></Card>
-          )}
+          {session.savedReport?.source === 'doctor_edit' && <SavedReport report={session.savedReport} />}
           {session.reportText && <EnteredReport report={session.reportText} />}
           <div>
             <h3 className="mb-3 flex items-center gap-2 font-bold">
@@ -564,8 +570,15 @@ function LiveReport({ result }: { result: AnalysisResult }) {
 }
 
 export function ReportScreen() {
-  const { session } = useApp()
+  const { session, navigate } = useApp()
   if (session.sample) return <SampleReport />
   if (session.analysisResult) return <LiveReport result={session.analysisResult} />
+  if (session.savedReport) return (
+    <div className="space-y-4">
+      <PageHeader title="Your saved report" description="Live model results are temporarily unavailable." />
+      <SavedReport report={session.savedReport} />
+      <Button onClick={() => navigate('qa')}>Ask about this report</Button>
+    </div>
+  )
   return <PrescriptionInsight />
 }

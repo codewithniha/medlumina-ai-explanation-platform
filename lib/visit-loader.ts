@@ -13,8 +13,9 @@ export async function loadVisitForDisplay(sessionId: string): Promise<LoadedVisi
   if (!view.report || !view.files.xray) {
     return { view, analysisResult: null, inputMode: 'prescription_only' }
   }
-  const source = await fetchVisitFile(sessionId)
-  const analysisResult = await runAnalysis(source, AbortSignal.timeout(45000))
+  const analysisResult = await fetchVisitFile(sessionId)
+    .then((source) => runAnalysis(source, AbortSignal.timeout(45000)))
+    .catch(() => null)
   return {
     view, analysisResult,
     inputMode: view.report.structured.mode === 'image_and_report' ? 'xray_report' : 'xray_only',

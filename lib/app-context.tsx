@@ -35,12 +35,14 @@ export const modeSteps: Record<InputMode, ScreenId[]> = {
   prescription_only: ['input', 'report', 'qa', 'summary'],
 }
 
+import type { VisitView } from './records-client'
+
 export type SessionData = {
   inputMode: InputMode
   reportText: string
   sessionId: string | null
   patientCode: string | null
-  reviewedReport: string | null
+  savedReport: VisitView['report']
   analysisError?: string
   medicines: string[]
   symptoms: string
@@ -54,7 +56,7 @@ const emptySession: SessionData = {
   reportText: '',
   sessionId: null,
   patientCode: null,
-  reviewedReport: null,
+  savedReport: null,
   medicines: [],
   symptoms: '',
   analyzed: false,

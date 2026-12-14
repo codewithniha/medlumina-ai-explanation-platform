@@ -7,6 +7,7 @@ import { Badge } from '@/components/ui/badge'
 import { useApp } from '@/lib/app-context'
 import { type Medicine } from '@/lib/mock-data'
 import { cn } from '@/lib/utils'
+import medicineReferences from '@/lib/medicine-references.json'
 import {
   Pill,
   Clock,
@@ -144,14 +145,9 @@ export function MedicineCard({ medicine }: { medicine: Medicine }) {
   )
 }
 
-// A single real, patient-entered medicine name -- shown when we only know
-// WHAT was prescribed (from the patient's own input) but not yet the rich
-// details (purpose, dosage, interactions, etc.) that would come from
-// Module 6, which is currently paused pending a supervisor decision on its
-// diagnostic-inference approach. Deliberately does NOT fabricate any of
-// those details -- an honest "we don't know this yet" beats a
-// confident-looking but made-up dosage or warning.
 export function RealMedicineItem({ name }: { name: string }) {
+  const normalized = name.trim().toLowerCase().replace(/\s+\d+(?:\.\d+)?\s*(?:mg|mcg|g)$/, '')
+  const reference = Object.values(medicineReferences).find((entry) => entry.aliases.includes(normalized))
   return (
     <div className="flex items-center gap-4 rounded-2xl border border-border bg-card p-5">
       <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -160,9 +156,9 @@ export function RealMedicineItem({ name }: { name: string }) {
       <div className="min-w-0 flex-1">
         <h3 className="text-base font-semibold text-foreground">{name}</h3>
         <p className="mt-1 text-sm leading-relaxed text-muted-foreground">
-          Detailed guidance for this medicine (purpose, dosage, interactions)
-          isn&apos;t available yet in this demo.
+          {reference?.purpose ?? 'No general reference is available for this entry.'}
         </p>
+        {reference && <a href={reference.url} target="_blank" rel="noreferrer" className="text-xs text-primary underline">MedlinePlus</a>}
       </div>
     </div>
   )

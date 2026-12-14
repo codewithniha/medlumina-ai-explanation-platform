@@ -1,14 +1,19 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { ArrowLeft, Download, FileText, FolderOpen, Loader2, MessagesSquare, Plus } from 'lucide-react'
+import { ArrowLeft, Download, FileText, FolderOpen, Loader2, MessagesSquare, Plus, Share2 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent } from '@/components/ui/card'
 import { PageHeader } from './page-header'
 import { useToast } from '@/components/ui/toast'
 import { useApp } from '@/lib/app-context'
-import { downloadDicom, listRecords, listVisits, type RecordSummary, type VisitListItem } from '@/lib/api-client'
+import { useAuth } from '@/lib/auth-context'
+import { Input } from '@/components/ui/input'
+import {
+  downloadDicom, getReviewAccess, listRecords, listVisits, setReviewAccess,
+  type RecordSummary, type ReviewGrant, type VisitListItem,
+} from '@/lib/api-client'
 import { loadVisitForDisplay } from '@/lib/visit-loader'
 
 function when(iso: string | null): string {
@@ -23,10 +28,57 @@ function label(name: string): string {
   return name.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase())
 }
 
-// "My Records": everything this account has saved on the server. Read-only --
-// this screen can open a visit, but nothing here (and no server route) edits one.
+function VisitSharing({ sessionId }: { sessionId: string }) {
+  const [grants, setGrants] = useState<ReviewGrant[] | null>(null)
+  const [code, setCode] = useState('')
+  const [pending, setPending] = useState(false)
+  const [message, setMessage] = useState('')
+  const [error, setError] = useState('')
+  useEffect(() => {
+    getReviewAccess(sessionId).then(setGrants).catch((e: unknown) => {
+      setError(e instanceof Error ? e.message : 'Could not load sharing access.')
+    })
+  }, [sessionId])
+
+  async function update(doctorCode: string, allow: boolean) {
+    setPending(true)
+    setError('')
+    setMessage('')
+    try {
+      setGrants(await setReviewAccess(sessionId, doctorCode, allow))
+      if (allow) setCode('')
+      setMessage(allow ? 'Visit shared.' : 'Doctor access revoked.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not update sharing access.')
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <div className="w-full space-y-3 border-t border-border pt-3">
+      <p className="text-sm text-muted-foreground">A verified doctor can view this visit’s report and rendered images and save a correction. You can revoke access here.</p>
+      <form className="flex flex-wrap items-end gap-2" onSubmit={(event) => { event.preventDefault(); void update(code, true) }}>
+        <label className="text-sm">Doctor account code
+          <Input className="mt-1" value={code} maxLength={16} placeholder="DR-XXXXXX" onChange={(event) => setCode(event.target.value)} />
+        </label>
+        <Button type="submit" disabled={pending || !grants || !code.trim()}>Share visit</Button>
+      </form>
+      {grants?.map((grant) => (
+        <div className="flex flex-wrap items-center gap-2 text-sm" key={grant.doctor_code}>
+          <span>{grant.full_name} ({grant.doctor_code})</span>
+          <Button variant="outline" size="sm" disabled={pending} onClick={() => void update(grant.doctor_code, false)}>Revoke access</Button>
+        </div>
+      ))}
+      {message && <p role="status" className="text-sm">{message}</p>}
+      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+    </div>
+  )
+}
 export function RecordsScreen() {
   const { setSession, navigate } = useApp()
+  const { user } = useAuth()
+  const [sharing, setSharing] = useState<string | null>(null)
   const { toast } = useToast()
   const [records, setRecords] = useState<RecordSummary[] | null>(null)
   const [openRecord, setOpenRecord] = useState<RecordSummary | null>(null)
@@ -41,6 +93,7 @@ export function RecordsScreen() {
   }, [])
 
   function chooseRecord(r: RecordSummary) {
+    setSharing(null)
     setOpenRecord(r)
     setVisits(null)
     setError(null)
@@ -73,9 +126,11 @@ export function RecordsScreen() {
         analysisResult: loaded.analysisResult,
         sample: false,
         reportText: loaded.view.report?.structured.entered_report ?? '',
-        reviewedReport: loaded.view.report?.source === 'doctor_edit' ? loaded.view.report.report_text : null,
+        savedReport: loaded.view.report ?? null,
+        medicines: loaded.view.medicines ?? [],
+        symptoms: loaded.view.symptoms ?? '',
       })
-      navigate(loaded.analysisResult ? 'report' : 'qa')
+      navigate(loaded.view.report ? 'report' : 'qa')
     } catch (e) {
       toast({
         title: 'Could not open this visit',
@@ -87,7 +142,7 @@ export function RecordsScreen() {
   }
 
   function newVisitInRecord(r: RecordSummary) {
-    setSession({ patientCode: r.patient_code, sessionId: null, analyzed: false, analysisResult: null, reviewedReport: null })
+    setSession({ patientCode: r.patient_code, sessionId: null, analyzed: false, analysisResult: null, savedReport: null })
     toast({
       title: `New visit in ${r.name || r.patient_code}`,
       description: 'Upload as usual — it will be added to this record so visits can be compared over time.',
@@ -100,7 +155,7 @@ export function RecordsScreen() {
       <PageHeader
         eyebrow="Your account"
         title="My Records"
-        description="Every visit you saved, newest first. Opening a visit shows exactly what was saved — nothing here can be changed."
+        description="Open a saved report or share an individual visit with a verified doctor."
         showModeSwitcher={false}
       />
 
@@ -183,6 +238,7 @@ export function RecordsScreen() {
                   <div className="min-w-0 space-y-1.5">
                     <p className="text-sm font-medium">{when(v.created_at)}</p>
                     <div className="flex flex-wrap gap-1.5">
+                      {v.review_approved && <Badge variant="secondary">Doctor approved</Badge>}
                       {v.has_report ? (
                         v.diseases_visualized.length > 0 ? (
                           v.diseases_visualized.map((d) => (
@@ -197,6 +253,12 @@ export function RecordsScreen() {
                     </div>
                   </div>
                   <div className="flex flex-wrap gap-2">
+                  {user?.role === 'patient' && v.has_report && (
+                    <Button variant="ghost" className="h-9" aria-expanded={sharing === v.session_id}
+                      onClick={() => setSharing(sharing === v.session_id ? null : v.session_id)}>
+                      <Share2 className="size-4" /> Share with doctor
+                    </Button>
+                  )}
                   {v.has_dicom && (
                     <>
                       <Button variant="ghost" className="h-9" onClick={() => void saveDicom(v, 'original')}
@@ -205,7 +267,7 @@ export function RecordsScreen() {
                         Original DICOM
                       </Button>
                       <Button variant="ghost" className="h-9" onClick={() => void saveDicom(v, 'deidentified')}
-                        title="A copy with names, IDs, dates and other personal details removed, safe to share.">
+                        title="Exports a copy with identifying metadata removed. Check the image for embedded text.">
                         <Download className="size-4" />
                         De-identified copy
                       </Button>
@@ -227,6 +289,7 @@ export function RecordsScreen() {
                     {v.has_report ? 'Open report' : 'Open chat'}
                   </Button>
                   </div>
+                  {sharing === v.session_id && <VisitSharing sessionId={v.session_id} />}
                 </CardContent>
               </Card>
             ))}

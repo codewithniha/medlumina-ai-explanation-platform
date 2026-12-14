@@ -1,0 +1,17 @@
+{
+  "acetaminophen": {
+    "aliases": ["acetaminophen", "paracetamol"],
+    "purpose": "A pain reliever and fever reducer.",
+    "url": "https://medlineplus.gov/druginfo/meds/a681004.html"
+  },
+  "albuterol": {
+    "aliases": ["albuterol", "salbutamol"],
+    "purpose": "A bronchodilator that helps open the airways.",
+    "url": "https://medlineplus.gov/druginfo/meds/a607004.html"
+  },
+  "amoxicillin": {
+    "aliases": ["amoxicillin", "amoxycillin"],
+    "purpose": "A penicillin-type antibiotic for certain infections caused by bacteria.",
+    "url": "https://medlineplus.gov/druginfo/meds/a685001.html"
+  }
+}
