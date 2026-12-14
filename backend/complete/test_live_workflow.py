@@ -205,6 +205,19 @@ def run():
                files={"image": ("damaged.png", b"invalid", "image/png")})
     answer = basic.call("POST", "/workspace/session/ask", json={"session_id": sid, "question": "Show my report"}).json()
     assert "Synthetic demonstration report" in answer["answer"]
+    for question in ("what is crdiomaegay", "What is an enlarged heart?", "What does cardiomegaly mean?"):
+        definition = basic.call("POST", "/workspace/session/ask", json={"session_id": sid, "question": question}).json()
+        assert definition["classification"] == "GENERAL_MEDICAL" and not definition["retrieved_session_chunks"]
+        assert "the heart is larger than usual" in definition["answer"] and "mayoclinic.org" in definition["answer"]
+    unknown = basic.call("POST", "/workspace/session/ask", json={
+        "session_id": sid, "question": "What is cardiomyopathy?",
+    }).json()
+    assert unknown["classification"] != "GENERAL_MEDICAL"
+    finding = basic.call("POST", "/workspace/session/ask", json={
+        "session_id": sid, "question": "What did the model say about cardiomegaly?",
+    }).json()
+    assert finding["classification"] == "SESSION_GROUNDED" and finding["retrieved_session_chunks"]
+    assert all("cardiomegaly" in chunk.lower() for chunk in finding["retrieved_session_chunks"])
     assert basic.call("POST", "/workspace/session/history", json={"session_id": sid}).json()["turns"]
     second, _ = save(basic, output, pixels, patient_code=record["patient_code"])
     assert second["patient_code"] == record["patient_code"]

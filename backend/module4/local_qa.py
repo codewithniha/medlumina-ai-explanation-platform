@@ -2,15 +2,55 @@
 import json
 import re
 from contextlib import closing
+from difflib import SequenceMatcher
 from pathlib import Path
 
 from auth_core import open_db
+from medlumina_mimic.explain_bundle import CONCEPTS
 from rag_reindex import build_chunks, report_chunks
 from session_store import get_explanation_level, log_turn
 
 REPORT_SOURCES = ("doctor_report", "xray_finding")
 MEDICINES = json.loads((Path(__file__).resolve().parents[2] / "lib" / "medicine-references.json").read_text())
 STOP = set("a an and are about can did do how i is it me my of on please say should the to what which with you".split())
+
+
+FINDING_NAMES = {key: {key.replace("_", " "), name.lower()} for key, (name, _, _) in CONCEPTS.items()}
+FINDING_NAMES["cardiomegaly"].update({"enlarged heart", "heart enlargement"})
+DEFINITION = re.compile(r"(?:what (?:is|are|s) (?:an? )?(.+)|what does (.+) mean|(?:define|meaning of) (.+))")
+CARDIOMEGALY_SOURCE = "https://www.mayoclinic.org/diseases-conditions/enlarged-heart/symptoms-causes/syc-20355436"
+
+
+def _normalized(text):
+    return " ".join(re.findall(r"[a-z0-9]+", text.lower()))
+
+
+def _definition(question):
+    match = DEFINITION.fullmatch(_normalized(question))
+    if not match:
+        return None
+    term = next(value for value in match.groups() if value)
+    key = next((key for key, aliases in FINDING_NAMES.items() if term in aliases), None)
+    corrected = key is None
+    # Only correct close, unambiguous spellings of a single term in a definition request.
+    if corrected and term.isalpha() and len(term) >= 8:
+        ranked = sorted(
+            (SequenceMatcher(None, term, key, autojunk=False).ratio(), key)
+            for key in FINDING_NAMES if key.isalpha() and abs(len(key) - len(term)) <= 3
+        )
+        if ranked and ranked[-1][0] >= 0.84 and (len(ranked) == 1 or ranked[-1][0] - ranked[-2][0] >= 0.10):
+            key = ranked[-1][1]
+    if key is None:
+        return None
+    name, meaning, _ = CONCEPTS[key]
+    answer = f"{name} means {meaning}."
+    if corrected:
+        answer = f"Did you mean {name.lower()}? {answer}"
+    answer += f'\n\nFor this visit’s result, ask “What did the model say about {name.lower()}?”'
+    sources = [CARDIOMEGALY_SOURCE] if key == "cardiomegaly" else []
+    if sources:
+        answer += f"\n\nSource: Mayo Clinic · {sources[0]}"
+    return answer, sources
 
 
 def init_search():
@@ -100,7 +140,17 @@ def _current_sources(db, session_id):
 
 
 def answer_question(session_id, question):
+    definition = _definition(question)
+    if definition:
+        answer, sources = definition
+        log_turn(session_id, question, "GENERAL_MEDICAL", answer)
+        return {"answer": answer, "classification": "GENERAL_MEDICAL", "retrieved_session_chunks": [],
+                "retrieved_kb_chunks": sources, "confidence": None, "insufficient_session_data": False}
+
     words = _terms(question)
+    question_text = " " + _normalized(question) + " "
+    named_findings = [aliases for aliases in FINDING_NAMES.values()
+                      if any(f" {alias} " in question_text for alias in aliases)]
     detailed = get_explanation_level(session_id) == "detailed"
     with closing(open_db()) as db:
         db.execute("BEGIN")
@@ -125,7 +175,15 @@ def answer_question(session_id, question):
                                     else f"{name}: no general reference available.")
                 answer = "\n\n".join(evidence) if evidence else "No medicines were entered for this visit."
             else:
-                if words & {"summary", "summarize", "report", "findings", "results"}:
+                if named_findings:
+                    matches = []
+                    for row in records:
+                        if row["source"] not in REPORT_SOURCES:
+                            continue
+                        text = " " + _normalized(row["document"]) + " "
+                        if any(f" {alias} " in text for aliases in named_findings for alias in aliases):
+                            matches.append(row["document"])
+                elif words & {"summary", "summarize", "report", "findings", "results"}:
                     matches = [row["document"] for row in records if row["source"] == "doctor_report"]
                     if "report" in words:
                         matches.sort(key=lambda text: not text.startswith(("SUPPLIED REPORT", "DOCTOR'S NOTE")))
