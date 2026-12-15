@@ -1,0 +1,10 @@
+{
+  "zero_shot_selection_macro_ap": 0.8536212133092397,
+  "probe_selection_macro_ap": 0.892258503346045,
+  "fine_tune_selection_macro_ap": 0.9038092029473286,
+  "calibration_images": 1126,
+  "calibration_unreadable": 0,
+  "validated_diseases": 5,
+  "fit_unreadable": 1,
+  "selection_unreadable": 0
+}

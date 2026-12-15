@@ -66,7 +66,7 @@ case "${1:-}" in
     if [[ "$1" == test ]]; then
       exec "$rag_python" backend/complete/test_live_workflow.py
     fi
-    exec "$rag_python" -m uvicorn backend.complete.workspace_service:app --host 127.0.0.1 --port 8004 --no-access-log
+    exec "$rag_python" -m backend.complete.workspace_env "$state/hosted-rag.env"
     ;;
   build) exec node node_modules/next/dist/bin/next build --webpack ;;
   frontend) exec node backend/complete/preview.cjs ;;

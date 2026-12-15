@@ -32,3 +32,15 @@ backend/module4/*.db-wal
 backend/module4/*.db-shm
 .data_key
 backend/module4/sessions.db.bak*
+
+# Local model artifacts and offline backups
+/medlumina_runs/
+*.pt
+*.pth
+*.safetensors
+*.bundle
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.dcm

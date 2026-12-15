@@ -1,5 +1,9 @@
 # medlumina-ai-explanation-platform
 
+The [system backup and restore guide](docs/system-backup.md) identifies the
+integrated source, portable Post-hoc package, dependency locks, synthetic
+test input and the expected checkpoint.
+
 ## Full Post-hoc and original Module 4 integration
 
 The private [full account workspace](https://midl.comsats.edu.pk/student03/proxy/3004/) uses the existing MedLumina UI. It accepts normal account registration, uploads, and typed questions. The model process on loopback port 8092 loads the original trained checkpoint and calibration. The original Module 4 process on loopback port 8004 uses its own private SQLite records, Chroma index, and encryption key. It indexes evidence from the authenticated model case and updates the index after verified doctor corrections. The storage under `.runtime/` is separate from the stable workspace and the fixed-fixture preview.

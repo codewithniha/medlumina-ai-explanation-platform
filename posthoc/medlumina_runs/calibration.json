@@ -1,0 +1,148 @@
+{
+  "classifier_id": "bab206f5ccc79b30b005970ba1970c14ace5b1d4aae5dffc69ca351f32d4d976",
+  "records": {
+    "enlarged_cardiomediastinum": {
+      "validated": false,
+      "slope": 1.0,
+      "intercept": 0.0,
+      "present": 0.5,
+      "possible": 0.5,
+      "lower_auroc": null,
+      "negative_patients": 23,
+      "positive_patients": 16,
+      "reason": "insufficient_patient_support"
+    },
+    "cardiomegaly": {
+      "validated": true,
+      "slope": 0.9923522612619049,
+      "intercept": 0.5358402696100157,
+      "present": 0.8676409721374512,
+      "possible": 0.7484177350997925,
+      "lower_auroc": 0.7883948894867,
+      "negative_patients": 43,
+      "positive_patients": 69,
+      "reason": "validated"
+    },
+    "lung_opacity": {
+      "validated": false,
+      "slope": 1.0,
+      "intercept": 0.0,
+      "present": 0.5,
+      "possible": 0.5,
+      "lower_auroc": null,
+      "negative_patients": 8,
+      "positive_patients": 78,
+      "reason": "insufficient_patient_support"
+    },
+    "lung_lesion": {
+      "validated": false,
+      "slope": 1.0,
+      "intercept": 0.0,
+      "present": 0.5,
+      "possible": 0.5,
+      "lower_auroc": null,
+      "negative_patients": 3,
+      "positive_patients": 16,
+      "reason": "insufficient_patient_support"
+    },
+    "edema": {
+      "validated": true,
+      "slope": 0.9069778789682463,
+      "intercept": -0.08017449331280078,
+      "present": 0.7059417963027954,
+      "possible": 0.5364994406700134,
+      "lower_auroc": 0.8557208925750395,
+      "negative_patients": 71,
+      "positive_patients": 36,
+      "reason": "validated"
+    },
+    "consolidation": {
+      "validated": true,
+      "slope": 0.8474910917180527,
+      "intercept": 0.22738427986516285,
+      "present": 0.8281164765357971,
+      "possible": 0.351126104593277,
+      "lower_auroc": 0.8592060810810811,
+      "negative_patients": 30,
+      "positive_patients": 21,
+      "reason": "validated"
+    },
+    "pneumonia": {
+      "validated": true,
+      "slope": 0.9838376333729563,
+      "intercept": -0.22574241665457384,
+      "present": 0.5900260210037231,
+      "possible": 0.5343593955039978,
+      "lower_auroc": 0.7228011439782315,
+      "negative_patients": 70,
+      "positive_patients": 39,
+      "reason": "validated"
+    },
+    "atelectasis": {
+      "validated": false,
+      "slope": 1.0,
+      "intercept": 0.0,
+      "present": 0.5,
+      "possible": 0.5,
+      "lower_auroc": null,
+      "negative_patients": 6,
+      "positive_patients": 70,
+      "reason": "insufficient_patient_support"
+    },
+    "pneumothorax": {
+      "validated": false,
+      "slope": 1.0,
+      "intercept": 0.0,
+      "present": 0.5,
+      "possible": 0.5,
+      "lower_auroc": null,
+      "negative_patients": 80,
+      "positive_patients": 13,
+      "reason": "insufficient_patient_support"
+    },
+    "pleural_effusion": {
+      "validated": true,
+      "slope": 1.0261287280236149,
+      "intercept": 0.6818975612640967,
+      "present": 0.7035501003265381,
+      "possible": 0.7035501003265381,
+      "lower_auroc": 0.9232294890532272,
+      "negative_patients": 71,
+      "positive_patients": 52,
+      "reason": "validated"
+    },
+    "pleural_other": {
+      "validated": false,
+      "slope": 1.0,
+      "intercept": 0.0,
+      "present": 0.5,
+      "possible": 0.5,
+      "lower_auroc": null,
+      "negative_patients": 0,
+      "positive_patients": 8,
+      "reason": "insufficient_patient_support"
+    },
+    "fracture": {
+      "validated": false,
+      "slope": 1.0,
+      "intercept": 0.0,
+      "present": 0.5,
+      "possible": 0.5,
+      "lower_auroc": null,
+      "negative_patients": 4,
+      "positive_patients": 9,
+      "reason": "insufficient_patient_support"
+    },
+    "support_devices": {
+      "validated": false,
+      "slope": 1.0,
+      "intercept": 0.0,
+      "present": 0.5,
+      "possible": 0.5,
+      "lower_auroc": null,
+      "negative_patients": 13,
+      "positive_patients": 67,
+      "reason": "insufficient_patient_support"
+    }
+  }
+}
