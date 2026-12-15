@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { PageHeader } from './page-header'
 import { useApp } from '@/lib/app-context'
 import { useToast } from '@/components/ui/toast'
-import { askQuestion, askVisitQuestion, checkWorkspaceHealth, getSessionHistory, updateExplanationLevel } from '@/lib/api-client'
+import { askQuestion, askVisitQuestion, checkWorkspaceHealth, getSessionHistory, RecordApiError, updateExplanationLevel } from '@/lib/api-client'
 import { mockReport } from '@/lib/mock-data'
 import { cn } from '@/lib/utils'
 
@@ -22,6 +22,13 @@ type Turn = {
 }
 
 const fullRag = process.env.NEXT_PUBLIC_MEDLUMINA_FULL_RAG === '1'
+const providerMessages = {
+  checking: 'Checking the chat connection…',
+  paused: 'Hosted Q&A needs an approved, authenticated connection to MedGemma.',
+  unreachable: 'The workspace could not be reached. Check the connection to try again.',
+  unconfirmed: 'MedGemma did not respond to the status check.',
+  ready: null,
+}
 
 export function QAScreen() {
   const { session, stepEyebrow, navigate } = useApp()
@@ -30,10 +37,15 @@ export function QAScreen() {
   const [detailed, setDetailed] = useState(false)
   const [turns, setTurns] = useState<Turn[]>([])
   const [pending, setPending] = useState(false)
-  const [providerStatus, setProviderStatus] = useState<string | null>(null)
+  const [providerStatus, setProviderStatus] = useState<keyof typeof providerMessages>('checking')
+  const [providerCheck, setProviderCheck] = useState(0)
   const request = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const result = session.analysisResult
+  const usesHostedChat = fullRag && !session.sample
+  const providerMessage = usesHostedChat ? providerMessages[providerStatus] : null
+  // An approved provider may answer even if its health endpoint is unavailable.
+  const chatPaused = usesHostedChat && providerStatus !== 'ready' && providerStatus !== 'unconfirmed'
   const suggested = result ? [
     'What does the X-ray show?',
     ...result.findings.filter((row) => row.probability !== null).slice(0, 3).map((row) => `What did the model say about ${row.name}?`),
@@ -44,19 +56,19 @@ export function QAScreen() {
 
   useEffect(() => () => request.current?.abort(), [])
   useEffect(() => {
-    if (!fullRag || session.sample) return
+    if (!usesHostedChat) return
     let active = true
     void checkWorkspaceHealth().then(health => {
       if (!active) return
-      if (health.status !== 'ok') setProviderStatus('The account workspace is unavailable.')
+      if (health.status !== 'ok') setProviderStatus('unreachable')
       else if (!health.hosted_processing_approved) {
-        setProviderStatus('Hosted Q&A is paused. Uploads, reports and records are processed privately on the cluster.')
+        setProviderStatus('paused')
       } else if (!health.medgemma_reachable) {
-        setProviderStatus('The authorized MedGemma endpoint is unavailable.')
-      } else setProviderStatus(null)
+        setProviderStatus('unconfirmed')
+      } else setProviderStatus('ready')
     })
     return () => { active = false }
-  }, [session.sample, session.sessionId])
+  }, [usesHostedChat, providerCheck])
   useEffect(() => {
     let active = true
     if (session.sessionId) {
@@ -72,6 +84,11 @@ export function QAScreen() {
     if (turns.length) bottom.current?.scrollIntoView({ block: 'nearest' })
   }, [turns])
 
+  function refreshProviderStatus() {
+    setProviderStatus('checking')
+    setProviderCheck(previous => previous + 1)
+  }
+
   async function copyAnswer(answer: string) {
     try {
       await navigator.clipboard.writeText(answer)
@@ -83,7 +100,7 @@ export function QAScreen() {
 
   async function send(question: string) {
     question = question.trim()
-    if (!question || request.current) return
+    if (!question || request.current || chatPaused) return
     const controller = new AbortController()
     request.current = controller
     setPending(true)
@@ -116,6 +133,10 @@ export function QAScreen() {
         setTurns((previous) => [...previous.slice(0, -1), {
           question, error: error instanceof Error ? error.message : 'Unable to answer. Please try again.',
         }])
+        if (usesHostedChat && error instanceof RecordApiError && error.status === 503) {
+          setInput(question)
+          refreshProviderStatus()
+        }
       }
     } finally {
       request.current = null
@@ -128,14 +149,28 @@ export function QAScreen() {
       <PageHeader eyebrow={stepEyebrow('qa')} title="Ask Questions"
         description="Ask about this visit’s current report, findings or entered medicines." />
       <div className="grid gap-6 lg:grid-cols-12">
-        <Card className="lg:col-span-8">
+        <Card className={chatPaused ? 'lg:col-span-12' : 'lg:col-span-8'}>
           <CardContent className="p-5">
             <div className="mb-4 flex items-center gap-2 text-sm font-semibold">
               <Activity className="size-4 text-primary" /> MedLumina
             </div>
-            {providerStatus && <p role="status" className="mb-4 rounded-xl bg-muted/60 p-3 text-sm">{providerStatus}</p>}
-            <div className="max-h-[55vh] min-h-56 space-y-4 overflow-auto" aria-live="polite">
-              {!turns.length && <p className="rounded-xl bg-muted/60 p-4 text-sm">
+            {providerMessage && (
+              <div className="mb-4 rounded-xl bg-muted/60 p-3 text-sm">
+                <p role="status">{providerMessage}</p>
+                {providerStatus !== 'checking' && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    <Button type="button" variant="outline" size="sm" onClick={refreshProviderStatus} disabled={pending}>
+                      Check connection
+                    </Button>
+                    {chatPaused && (
+                      <Button type="button" variant="ghost" size="sm" onClick={() => navigate('report')}>View AI report</Button>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
+            <div className={cn('max-h-[55vh] space-y-4 overflow-auto', (!chatPaused || turns.length > 0) && 'min-h-56')} aria-live="polite">
+              {!chatPaused && !turns.length && <p className="rounded-xl bg-muted/60 p-4 text-sm">
                 {result ? 'Ask what the X-ray shows, ask about a finding, or ask what a medical term means.' : 'Choose a suggested question to get started.'}
               </p>}
               {turns.map((turn, index) => (
@@ -167,13 +202,14 @@ export function QAScreen() {
               <div ref={bottom} />
             </div>
             <form className="mt-4 flex gap-2" onSubmit={(event) => { event.preventDefault(); void send(input) }}>
-              <Input spellCheck={false} autoComplete="off" aria-label="Your question" placeholder="Ask about this session…" maxLength={500}
-                value={input} onChange={(event) => setInput(event.target.value)} />
-              <Button type="submit" disabled={pending || !input.trim()} aria-label="Send question"><Send className="size-4" /></Button>
+              <Input spellCheck={false} autoComplete="off" aria-label="Your question"
+                placeholder={chatPaused ? 'Chat is unavailable' : 'Ask about this session…'} maxLength={500}
+                value={input} disabled={chatPaused} onChange={(event) => setInput(event.target.value)} />
+              <Button type="submit" disabled={chatPaused || pending || !input.trim()} aria-label="Send question"><Send className="size-4" /></Button>
             </form>
           </CardContent>
         </Card>
-        <div className="space-y-4 lg:col-span-4">
+        {!chatPaused && <div className="space-y-4 lg:col-span-4">
           <Card>
             <CardContent className="space-y-2 p-5">
               <h2 className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="size-4 text-primary" /> Suggested questions</h2>
@@ -193,7 +229,7 @@ export function QAScreen() {
               </CardContent>
             </Card>
           )}
-        </div>
+        </div>}
       </div>
       <Button className="mt-6" variant="outline" onClick={() => navigate('summary')}>View summary <ArrowRight className="size-4" /></Button>
     </div>

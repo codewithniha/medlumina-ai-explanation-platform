@@ -105,17 +105,13 @@ async function module4Fetch(path: string, options: FetchOptions = {}): Promise<R
   return res
 }
 
-// Original error style, kept so existing screens behave exactly as before.
 async function module4PostJson<T>(path: string, body: unknown): Promise<T> {
   const res = await module4Fetch(path, { json: body })
-  if (!res.ok) {
-    const detail = await res.text().catch(() => '')
-    throw new RecordApiError(`Backend returned ${res.status}: ${detail}`, res.status)
-  }
+  if (!res.ok) throw await friendlyError(res)
   return res.json() as Promise<T>
 }
 
-// For the login screens: turn the server's {"detail": ...} into a plain sentence.
+// Convert a structured workspace error into a message for the interface.
 async function friendlyError(res: Response): Promise<RecordApiError> {
   let message = `Something went wrong (${res.status}).`
   try {
