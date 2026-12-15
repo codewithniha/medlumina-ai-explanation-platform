@@ -19,6 +19,7 @@ import os
 import secrets
 import sqlite3
 import uuid
+from contextlib import closing
 from datetime import datetime, timezone
 from dotenv import load_dotenv
 
@@ -313,36 +314,58 @@ def set_explanation_level(session_id: str, explanation_level: str) -> bool:
     return True
 
 
+class ReportVersionChanged(RuntimeError):
+    pass
+
+
 def log_turn(
-    session_id: str, question: str, classification: str, answer: str, confidence: float | None = None
+    session_id: str, question: str, classification: str, answer: str,
+    confidence: float | None = None, *, asked_at: str | None = None,
+    report_version: int | None = 0,
 ) -> None:
-    conn = _get_conn()
-    conn.execute(
-        """
-        INSERT INTO turns (session_id, question, classification, answer, created_at, confidence)
-        VALUES (?, ?, ?, ?, ?, ?)
-        """,
-        (session_id, question, classification, answer, datetime.now(timezone.utc).isoformat(), confidence),
-    )
-    conn.commit()
-    conn.close()
+    with closing(_get_conn()) as conn, conn:
+        if report_version != 0:
+            conn.execute("BEGIN IMMEDIATE")
+            current = conn.execute(
+                "SELECT version_no FROM report_versions WHERE session_id = ? AND is_final = 1",
+                (session_id,),
+            ).fetchone()
+            if (current["version_no"] if current else None) != report_version:
+                raise ReportVersionChanged()
+        conn.execute(
+            """
+            INSERT INTO turns (session_id, question, classification, answer, created_at, confidence)
+            VALUES (?, ?, ?, ?, ?, ?)
+            """,
+            (session_id, question, classification, answer,
+             asked_at or datetime.now(timezone.utc).isoformat(), confidence),
+        )
 
 
-def get_recent_turns(session_id: str, limit: int = 5) -> list[dict]:
+def get_recent_turns(session_id: str, limit: int = 5, *, after_latest_correction: bool = False) -> list[dict]:
     """
     Returns the most recent conversation turns for a session, oldest first,
     so they can be dropped straight into a prompt as conversation history
-    (or restored into a frontend chat -- see /session/history).
+    (or restored into a frontend chat -- see /session/history). When building
+    a prompt, omit answers that were based on a superseded report.
     """
     conn = _get_conn()
+    cutoff = ""
+    if after_latest_correction and conn.execute("PRAGMA table_info(report_versions)").fetchone():
+        current = conn.execute(
+            "SELECT created_at FROM report_versions WHERE session_id = ? AND is_final = 1 AND source = 'doctor_edit'",
+            (session_id,),
+        ).fetchone()
+        if current is not None:
+            cutoff = current["created_at"]
     rows = conn.execute(
         """
         SELECT question, classification, answer, confidence FROM turns
-        WHERE session_id = ?
+        WHERE session_id = ? AND created_at >= ?
         ORDER BY turn_id DESC
         LIMIT ?
         """,
-        (session_id, limit),
+        (session_id, cutoff, limit),
     ).fetchall()
     conn.close()
     return [dict(r) for r in reversed(rows)]

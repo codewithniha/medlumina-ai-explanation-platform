@@ -18,7 +18,8 @@ Run with: uvicorn module4_api:app --reload --port 8001
 (port 8001 so it doesn't collide with Module 6's API if both run locally)
 """
 
-from fastapi import Depends, FastAPI, HTTPException, File, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, File, Request, UploadFile
+from fastapi.concurrency import run_in_threadpool
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field, JsonValue
 from contextlib import asynccontextmanager
@@ -27,6 +28,7 @@ import os
 import requests
 
 LOCAL_QA = os.getenv("MEDLUMINA_LOCAL_QA") == "1"
+FULL_RAG = os.getenv("MEDLUMINA_FULL_RAG") == "1"
 MEDGEMMA_API_URL = ""
 if not LOCAL_QA:
     from llm_client import MEDGEMMA_API_URL
@@ -41,6 +43,7 @@ from dicom_api import router as dicom_router
 from dicom_store import init_dicom_schema
 from visits_api import router as visits_router
 from session_store import (
+    ReportVersionChanged,
     create_session,
     set_explanation_level,
     VALID_EXPLANATION_LEVELS,
@@ -56,6 +59,7 @@ else:
     from module4_pipeline import answer_question
 
 OCR_LOCK = Lock()
+RAG_LOCK = Lock()
 MAX_REPORT_FILE_BYTES = 20 * 1024 * 1024  # 20MB -- matches lib/api-client.ts
 
 
@@ -64,10 +68,17 @@ async def lifespan(app: FastAPI):
     init_accounts_schema()   # no-op once applied; backs up sessions.db before the first migration
     init_dicom_schema()      # table for the encrypted DICOM originals (idempotent)
     ensure_kb_indexed()
+    if FULL_RAG:
+        from hosted_rag import verify_hosted_processing
+        from review_access import init_review_grants
+        init_review_grants()
+        app.state.full_rag = True
+        app.state.hosted_processing = await run_in_threadpool(verify_hosted_processing)
     yield
 
 
-app = FastAPI(title="MedLumina Module 4 - QA RAG", lifespan=lifespan)
+app = FastAPI(title="MedLumina Module 4 - QA RAG", lifespan=lifespan,
+              openapi_url=None if FULL_RAG else "/openapi.json")
 app.include_router(auth_router)
 app.include_router(admin_router)
 app.include_router(visits_router)
@@ -104,6 +115,7 @@ class StartSessionRequest(BaseModel):
     explanation_level: str = "simple"   # "simple" (default) or "detailed" -- FE-4
     patient_code: str = ""              # optional -- if given, links to that EXISTING patient (from /patient/lookup). Leave blank to create a brand-new patient with a fresh system-generated code.
     patient_name: str = ""              # optional -- only used the FIRST time a new patient is created
+    pending_analysis: bool = False
 
 
 class StartSessionResponse(BaseModel):
@@ -189,7 +201,7 @@ class TranscribeReportResponse(BaseModel):
 
 
 @app.post("/report/transcribe", response_model=TranscribeReportResponse)
-async def transcribe_report(image: UploadFile = File(...), user: dict = Depends(require_end_user)):
+async def transcribe_report(request: Request, image: UploadFile = File(...), user: dict = Depends(require_end_user)):
     """
     Accepts a doctor's report -- either a photo (handwritten or printed)
     or a PDF (typed/printed reports commonly come this way from real
@@ -227,8 +239,7 @@ async def transcribe_report(image: UploadFile = File(...), user: dict = Depends(
             detail=f"File is {len(file_bytes) / (1024 * 1024):.1f}MB, which is over the {MAX_REPORT_FILE_BYTES // (1024 * 1024)}MB limit.",
         )
 
-    if LOCAL_QA:
-        from starlette.concurrency import run_in_threadpool
+    if LOCAL_QA or (FULL_RAG and not request.app.state.hosted_processing):
         from local_ocr import transcribe
         if not OCR_LOCK.acquire(blocking=False):
             raise HTTPException(429, "Another report is being read. Try again shortly.")
@@ -244,13 +255,19 @@ async def transcribe_report(image: UploadFile = File(...), user: dict = Depends(
         finally:
             OCR_LOCK.release()
         return TranscribeReportResponse(extracted_text=extracted, found_text=bool(extracted))
+    if not OCR_LOCK.acquire(blocking=False):
+        raise HTTPException(429, "Another report is being read. Try again shortly.")
     try:
         if is_pdf:
-            extracted_text = transcribe_report_from_pdf(file_bytes)
+            extracted_text = await run_in_threadpool(transcribe_report_from_pdf, file_bytes)
         else:
-            extracted_text = transcribe_handwritten_report(file_bytes, image.content_type)
-    except ConnectionError as e:
-        raise HTTPException(status_code=503, detail=str(e))
+            extracted_text = await run_in_threadpool(transcribe_handwritten_report, file_bytes, image.content_type)
+    except ValueError:
+        raise HTTPException(422, "The report file could not be read.") from None
+    except Exception:
+        raise HTTPException(503, "The approved report transcription service is unavailable.") from None
+    finally:
+        OCR_LOCK.release()
 
     return TranscribeReportResponse(
         extracted_text=extracted_text,
@@ -289,7 +306,9 @@ def start_session(req: StartSessionRequest, user: dict = Depends(require_end_use
     # no legitimate way to start a session at all. Any ONE of the three
     # real inputs is enough -- there just needs to be SOMETHING to index
     # and ground answers in.
-    if not req.doctor_report and not req.xray_findings and not req.prescribed_medicines and not req.symptoms:
+    xray_findings = {} if FULL_RAG else req.xray_findings
+    if not (req.doctor_report or xray_findings or req.prescribed_medicines or req.symptoms
+            or (FULL_RAG and req.pending_analysis)):
         raise HTTPException(
             status_code=400,
             detail="Provide at least a doctor_report, xray_findings, prescribed_medicines, or symptoms to start a session.",
@@ -326,7 +345,7 @@ def start_session(req: StartSessionRequest, user: dict = Depends(require_end_use
     n_chunks = index_session_data(
         session_id=session_id,
         doctor_report=req.doctor_report,
-        xray_findings=req.xray_findings,
+        xray_findings=xray_findings,
         prescribed_medicines=req.prescribed_medicines,
         symptoms=req.symptoms,
     )
@@ -388,13 +407,43 @@ def update_explanation_level(req: ExplanationLevelRequest, user: dict = Depends(
 
 
 @app.post("/session/ask", response_model=AskResponse)
-def ask(req: AskRequest, user: dict = Depends(require_end_user), db=Depends(get_db)):
+def ask(req: AskRequest, request: Request, user: dict = Depends(require_end_user), db=Depends(get_db)):
     if not session_is_owned(db, user, req.session_id):
         raise HTTPException(status_code=404, detail="Session not found. Call /session/start first.")
     if not req.question.strip():
         raise HTTPException(status_code=400, detail="Question cannot be empty.")
 
-    result = answer_question(req.session_id, req.question)
+    version_no = None
+    if FULL_RAG:
+        if not request.app.state.hosted_processing:
+            raise HTTPException(503, "Hosted RAG is disabled until the MedGemma endpoint is authenticated and data processing is approved.")
+        from google.api_core.exceptions import GoogleAPICallError
+        from langchain_google_genai.chat_models import ChatGoogleGenerativeAIError
+        from rag_reindex import require_current_index
+        if not RAG_LOCK.acquire(blocking=False):
+            raise HTTPException(429, "The assistant is answering a question. Please try again shortly.",
+                                headers={"Retry-After": "10"})
+        try:
+            try:
+                version_no = require_current_index(db, req.session_id)
+            except Exception:
+                raise HTTPException(503, "The current report index could not be verified.") from None
+            try:
+                result = answer_question(req.session_id, req.question, report_version=version_no)
+            except ReportVersionChanged:
+                raise HTTPException(409, "The report changed while the assistant was answering. Ask again for the corrected report.") from None
+            except (GoogleAPICallError, ChatGoogleGenerativeAIError, ConnectionError):
+                raise HTTPException(503, "An approved RAG provider is unavailable.") from None
+        finally:
+            RAG_LOCK.release()
+        if result.get("provider_failed"):
+            raise HTTPException(503, "MedGemma did not generate an answer. Please try again.")
+        current = db.execute("SELECT version_no FROM report_versions WHERE session_id = ? AND is_final = 1",
+                             (req.session_id,)).fetchone()
+        if (current["version_no"] if current else None) != version_no:
+            raise HTTPException(409, "The report changed while the assistant was answering. Ask again for the corrected report.")
+    else:
+        result = answer_question(req.session_id, req.question)
     return AskResponse(
         classification=result["classification"],
         answer=result["answer"],
@@ -402,8 +451,8 @@ def ask(req: AskRequest, user: dict = Depends(require_end_user), db=Depends(get_
         retrieved_kb_chunks=result.get("retrieved_kb_chunks", []),
         confidence=result.get("confidence"),
         insufficient_session_data=result.get("insufficient_session_data", False),
-        answer_method=result.get("answer_method"),
-        report_version=result.get("report_version"),
+        answer_method="medgemma" if FULL_RAG and "provider_failed" in result else result.get("answer_method"),
+        report_version=version_no if FULL_RAG else result.get("report_version"),
     )
 
 
@@ -423,7 +472,7 @@ def session_history(req: SessionHistoryRequest, user: dict = Depends(require_end
 
 
 @app.get("/health")
-def health():
+def health(request: Request):
     """
     Real check, not a hardcoded value -- confirmed live that the frontend's
     "Online" indicator was misleading because this endpoint used to only
@@ -437,19 +486,21 @@ def health():
     is down.
     """
     medgemma_reachable = False
-    if MEDGEMMA_API_URL:
+    hosted = not FULL_RAG or request.app.state.hosted_processing
+    if MEDGEMMA_API_URL and hosted:
         try:
             # Any real HTTP response (even a 404, since the Colab server
             # likely only implements POST /generate) proves the tunnel is
             # actually up -- a ConnectionError/Timeout is what proves it
             # isn't. Status code doesn't matter here, reachability does.
-            requests.get(MEDGEMMA_API_URL, timeout=3)
-            medgemma_reachable = True
-        except requests.exceptions.RequestException:
+            response = requests.get(f"{MEDGEMMA_API_URL}/health", timeout=3, allow_redirects=False)
+            medgemma_reachable = response.ok and response.json().get("status") == "ok"
+        except (requests.exceptions.RequestException, ValueError, AttributeError):
             medgemma_reachable = False
 
     return {
         "status": "ok",
-        "medgemma_configured": bool(MEDGEMMA_API_URL),
+        "medgemma_configured": bool(MEDGEMMA_API_URL) and hosted,
         "medgemma_reachable": medgemma_reachable,
+        "hosted_processing_approved": request.app.state.hosted_processing if FULL_RAG else None,
     }

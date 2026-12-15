@@ -218,7 +218,8 @@ export function InputScreen() {
       const enteredMedicines = [...new Set([...medicines, ...pendingMedicines])].slice(0, 30)
       const visit = await startSession({
         doctor_report: report,
-        xray_findings: result ? { model_summary: result.summary } : {},
+        xray_findings: result && process.env.NEXT_PUBLIC_MEDLUMINA_FULL_RAG !== '1' ? { model_summary: result.summary } : {},
+        pending_analysis: process.env.NEXT_PUBLIC_MEDLUMINA_FULL_RAG === '1' && Boolean(result),
         prescribed_medicines: enteredMedicines,
         symptoms: symptoms.trim(),
         patient_code: session.patientCode ?? undefined,

@@ -62,10 +62,27 @@ def build_chunks(session_id: str, version_no: int, report_text: str, structured:
 
     ids, docs, metas = [], [], []
     base = {"session_id": session_id, "version_no": version_no}
-    for i, chunk in enumerate(report_chunks(report_text)):
+    if version_no > 1:
+        provenance = "Doctor-approved report" if structured.get("review_approved") else "Doctor-reviewed draft"
+        ids.append(f"review_v{version_no}")
+        docs.append(f"{provenance}. This is the current version of the visit report.")
+        metas.append({**base, "source": "doctor_report", "kind": "review_status"})
+    model_report = structured.get("module3_report") if version_no == 1 else None
+    supplied_report = structured.get("entered_report", "") if model_report else report_text
+    for i, chunk in enumerate(report_chunks(supplied_report)):
         ids.append(f"report_v{version_no}_{i}")
         docs.append(chunk)
         metas.append({**base, "source": "doctor_report"})
+    if model_report:
+        summary = structured.get("model_summary")
+        if summary:
+            ids.append("model_summary_v1")
+            docs.append(f"X-ray finding -- AI image summary: {summary}")
+            metas.append({**base, "source": "xray_finding", "kind": "ai_summary"})
+        for i, chunk in enumerate(report_chunks(model_report["full_report"])):
+            ids.append(f"ai_report_v1_{i}")
+            docs.append(f"Preliminary AI report: {chunk}")
+            metas.append({**base, "source": "xray_finding", "kind": "ai_report"})
     removed = [_label(n) for n in (structured.get("removed_findings") or [])]
     if removed:
         ids.append(f"report_v{version_no}_removed")
@@ -74,14 +91,16 @@ def build_chunks(session_id: str, version_no: int, report_text: str, structured:
         metas.append({**base, "source": "doctor_report", "kind": "doctor_removed"})
     if version_no == 1:
         for i, row in enumerate(structured.get("model_findings") or []):
-            if row.get("probability") is not None and row["id"] not in (structured.get("findings") or {}):
+            if row["id"] not in (structured.get("findings") or {}):
                 ids.append(f"score_v1_{i}")
-                docs.append(f"{row['name']}: {row['status'].replace('_', ' ')}. {row['reason']}")
+                status = row["status"].replace("_", " ")
+                docs.append(f"Preliminary AI evidence for {row['name']}: {status}. {row['reason']}")
                 metas.append({**base, "source": "xray_finding"})
     for i, (name, f) in enumerate((structured.get("findings") or {}).items()):
         cond = _label(name)
         ids.append(f"finding_v{version_no}_{i}")
-        docs.append(f"X-ray finding -- {cond}: {finding_detail(f)}")
+        evidence = {key: value for key, value in f.items() if key != "doctor_status"} if version_no == 1 else f
+        docs.append(f"X-ray finding -- {cond}: {finding_detail(evidence)}")
         metas.append({**base, "source": "xray_finding", "condition": cond})
     return ids, docs, metas
 
@@ -118,3 +137,27 @@ def reindex_final_version(db, session_id: str) -> dict:
     if stale:
         collection.delete(ids=stale)
     return {"version_no": row["version_no"], "chunks": len(docs), "removed_old": len(stale)}
+
+
+def require_current_index(db, session_id: str) -> int | None:
+    """Repair missing or stale report chunks before using them for Q&A."""
+    current = db.execute(
+        "SELECT version_no, report_text, structured_findings FROM report_versions WHERE session_id = ? AND is_final = 1",
+        (session_id,),
+    ).fetchone()
+    if current is None:
+        return None
+    from session_indexer import get_session_collection
+    version = current["version_no"]
+    expected, _, _ = build_chunks(session_id, version, current["report_text"],
+                                  json.loads(current["structured_findings"] or "{}"))
+    collection = get_session_collection(session_id)
+    if collection is None:
+        reindex_final_version(db, session_id)
+    else:
+        indexed = collection.get(where={"source": {"$in": REPORT_SOURCES}}, include=["metadatas"])
+        if set(indexed["ids"]) != set(expected) or any(
+            (meta or {}).get("version_no") != version for meta in indexed["metadatas"]
+        ):
+            reindex_final_version(db, session_id)
+    return version

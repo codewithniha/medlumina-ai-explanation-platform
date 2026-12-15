@@ -27,6 +27,7 @@ from dotenv import load_dotenv
 load_dotenv()
 
 MEDGEMMA_API_URL = os.getenv("MEDGEMMA_API_URL", "").rstrip("/")
+MEDGEMMA_API_TOKEN = os.getenv("MEDGEMMA_API_TOKEN", "")
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 _classifier_model = None
@@ -144,14 +145,22 @@ def call_medgemma(prompt: str, temperature: float = 0.3, timeout: int = 180, max
     if not MEDGEMMA_API_URL:
         raise RuntimeError("MEDGEMMA_API_URL is not set -- start the Colab notebook and copy its ngrok URL into .env.")
 
+    if os.getenv("MEDLUMINA_FULL_RAG") == "1":
+        timeout = min(timeout, 52)
+        max_retries = 1
+    headers = {"Authorization": f"Bearer {MEDGEMMA_API_TOKEN}"} if MEDGEMMA_API_TOKEN else {}
     last_exc: Exception | None = None
     for attempt in range(max_retries):
         try:
             response = requests.post(
                 f"{MEDGEMMA_API_URL}/generate",
                 json={"prompt": prompt, "temperature": temperature},
+                headers=headers,
                 timeout=timeout,
+                allow_redirects=False,
             )
+            if 300 <= response.status_code < 400:
+                raise requests.HTTPError("The MedGemma endpoint redirected.")
             response.raise_for_status()
             data = response.json()
             raw_text = data.get("text", "").strip()

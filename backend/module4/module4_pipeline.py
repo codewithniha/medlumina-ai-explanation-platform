@@ -7,6 +7,8 @@ one of three different paths depending on what the question actually is,
 rather than a single retrieve-then-generate path with a binary decline.
 """
 
+from datetime import datetime, timezone
+
 from classifier import classify_question, SESSION_GROUNDED, TREND_COMPARISON, GENERAL_MEDICAL, OFF_TOPIC
 from retriever import retrieve, get_patient_visit_history
 from generator import (
@@ -42,7 +44,7 @@ def _failed(answer: str) -> bool:
     return answer in (GENERATION_FAILED_MESSAGE, CONNECTION_ERROR_MESSAGE)
 
 
-def answer_question(session_id: str, question: str) -> dict:
+def answer_question(session_id: str, question: str, *, report_version: int | None = 0) -> dict:
     """
     Runs the full pipeline for one question and returns a dict with the
     classification decision and the final answer -- classification is
@@ -62,6 +64,12 @@ def answer_question(session_id: str, question: str) -> dict:
       generator.py's generate_general_medical_answer docstring).
     - OFF_TOPIC: declined, in whichever language the question was asked in.
     """
+    asked_at = datetime.now(timezone.utc).isoformat()
+
+    def remember(classification, answer, confidence=None):
+        log_turn(session_id, question, classification, answer, confidence,
+                 asked_at=asked_at, report_version=report_version)
+
     if not session_exists(session_id):
         return {
             "classification": None,
@@ -74,7 +82,7 @@ def answer_question(session_id: str, question: str) -> dict:
 
     if classification == OFF_TOPIC:
         answer = DECLINE_MESSAGE_URDU if _is_urdu(question) else DECLINE_MESSAGE
-        log_turn(session_id, question, classification, answer)
+        remember(classification, answer)
         return {
             "classification": classification,
             "answer": answer,
@@ -94,7 +102,7 @@ def answer_question(session_id: str, question: str) -> dict:
         # at all (the frontend already shows a different, correct message
         # for GENERAL_MEDICAL via the classification field itself).
         confidence = None
-        log_turn(session_id, question, classification, answer, confidence=confidence)
+        remember(classification, answer, confidence)
         return {
             "classification": classification,
             "answer": answer,
@@ -102,6 +110,7 @@ def answer_question(session_id: str, question: str) -> dict:
             "retrieved_kb_chunks": [],
             "confidence": confidence,
             "insufficient_session_data": False,
+            "provider_failed": _failed(answer),
         }
 
     if classification == TREND_COMPARISON:
@@ -113,7 +122,7 @@ def answer_question(session_id: str, question: str) -> dict:
         # call -- there's nothing a model call could add here.
         if patient_id is None:
             answer = TREND_NO_PATIENT_MESSAGE_URDU if _is_urdu(question) else TREND_NO_PATIENT_MESSAGE
-            log_turn(session_id, question, classification, answer)
+            remember(classification, answer)
             return {
                 "classification": classification,
                 "answer": answer,
@@ -134,7 +143,7 @@ def answer_question(session_id: str, question: str) -> dict:
                 TREND_INSUFFICIENT_HISTORY_MESSAGE_URDU if _is_urdu(question)
                 else TREND_INSUFFICIENT_HISTORY_MESSAGE
             )
-            log_turn(session_id, question, classification, answer)
+            remember(classification, answer)
             return {
                 "classification": classification,
                 "answer": answer,
@@ -151,7 +160,7 @@ def answer_question(session_id: str, question: str) -> dict:
         # deterministic pull of every real dated visit. Same "None means
         # no applicable signal" convention used for GENERAL_MEDICAL above.
         confidence = None
-        log_turn(session_id, question, classification, answer, confidence=confidence)
+        remember(classification, answer, confidence)
         return {
             "classification": classification,
             "answer": answer,
@@ -159,6 +168,7 @@ def answer_question(session_id: str, question: str) -> dict:
             "retrieved_kb_chunks": [],
             "confidence": confidence,
             "insufficient_session_data": False,
+            "provider_failed": _failed(answer),
         }
 
     # classification == SESSION_GROUNDED
@@ -182,7 +192,7 @@ def answer_question(session_id: str, question: str) -> dict:
     # actually succeeded -- a failed answer already has its own explanation.
     insufficient_session_data = retrieval["insufficient_session_data"] and not failed
 
-    log_turn(session_id, question, classification, answer, confidence=confidence)
+    remember(classification, answer, confidence)
     return {
         "classification": classification,
         "answer": answer,
@@ -190,4 +200,5 @@ def answer_question(session_id: str, question: str) -> dict:
         "retrieved_kb_chunks": retrieval["kb_chunks"],
         "confidence": confidence,
         "insufficient_session_data": insufficient_session_data,
+        "provider_failed": failed,
     }

@@ -118,3 +118,19 @@ def get_session_collection(session_id: str):
         return client.get_collection(f"session_{session_id}", embedding_function=_embedding_fn)
     except Exception:
         return None
+
+
+def entered_visit_context(session_id: str) -> dict:
+    collection = get_session_collection(session_id)
+    if collection is None:
+        return {"medicines": [], "symptoms": ""}
+    entered = collection.get(where={"source": {"$in": ["prescribed_medicine", "symptoms"]}})
+    medicines = sorted(
+        ((int(index.removeprefix("medicine_")), meta["medicine_name"])
+         for index, meta in zip(entered["ids"], entered["metadatas"])
+         if meta["source"] == "prescribed_medicine"),
+    )
+    symptoms = next((text.removeprefix("Patient-reported symptoms: ")
+                     for text, meta in zip(entered["documents"], entered["metadatas"])
+                     if meta["source"] == "symptoms"), "")
+    return {"medicines": [name for _, name in medicines], "symptoms": symptoms}

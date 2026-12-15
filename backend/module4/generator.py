@@ -63,8 +63,14 @@ def _looks_like_urdu_response(text: str) -> bool:
     return urdu_chars / max(len(text), 1) > 0.15
 
 
-def _format_conversation_history(session_id: str) -> str:
-    turns = get_recent_turns(session_id, limit=5)
+def _format_conversation_history(session_id: str, *, latest_classification: str | None = None) -> str:
+    turns = get_recent_turns(session_id, limit=5, after_latest_correction=True)
+    if latest_classification is not None:
+        turns = [
+            turn for turn in turns
+            if turn["classification"] == latest_classification
+            and turn["answer"] not in (GENERATION_FAILED_MESSAGE, CONNECTION_ERROR_MESSAGE)
+        ][-1:]
     if not turns:
         return "(no previous conversation this session)"
     lines = []
@@ -175,7 +181,7 @@ def generate_answer(session_id: str, question: str, session_chunks: list[str], k
     """
     session_context = "\n".join(f"- {c}" for c in session_chunks) if session_chunks else "(no matching data found in patient's report/findings)"
     kb_context = "\n".join(f"- {c}" for c in kb_chunks) if kb_chunks else "(no supporting definitions needed for this question)"
-    conversation_history = _format_conversation_history(session_id)
+    conversation_history = _format_conversation_history(session_id, latest_classification="SESSION_GROUNDED")
 
     # ── FE-4: knowledge-level adaptation ────────────────────────────────────
     # Read back what the patient set at /session/start (or later changed via
@@ -213,6 +219,7 @@ def _format_visit_history(visits: list[dict]) -> str:
     if not visits:
         return "(no visit history available)"
     blocks = []
+    previous_reports: dict[tuple[str, ...], int] = {}
     for i, v in enumerate(visits, start=1):
         # Minute-precision timestamp (UTC, matching how created_at is
         # actually stored -- see session_store.py's
@@ -227,7 +234,13 @@ def _format_visit_history(visits: list[dict]) -> str:
         # created_at is stored like "2026-09-02T17:18:03.123456+00:00";
         # [:16] keeps "2026-09-02T17:18", then swap T for a space.
         timestamp_str = v["created_at"][:16].replace("T", " ") + " UTC"
-        chunk_lines = "\n".join(f"  - {c}" for c in v["chunks"])
+        chunks = tuple(v["chunks"])
+        earlier_visit = previous_reports.get(chunks)
+        if earlier_visit is None:
+            previous_reports[chunks] = i
+            chunk_lines = "\n".join(f"  - {chunk}" for chunk in chunks)
+        else:
+            chunk_lines = f"  - The complete report and finding text matches Visit {earlier_visit}."
         blocks.append(f"Visit {i} -- {timestamp_str}:\n{chunk_lines}")
     return "\n\n".join(blocks)
 
@@ -249,7 +262,7 @@ def generate_trend_comparison_answer(session_id: str, question: str, visits: lis
     there is no real comparison to ground an LLM call in for either case.
     """
     visit_history = _format_visit_history(visits)
-    conversation_history = _format_conversation_history(session_id)
+    conversation_history = _format_conversation_history(session_id, latest_classification="TREND_COMPARISON")
 
     explanation_level = get_explanation_level(session_id)
     complexity_instruction = (
@@ -294,7 +307,7 @@ def generate_general_medical_answer(session_id: str, question: str) -> str:
         if explanation_level == "detailed"
         else SIMPLE_EXPLANATION_INSTRUCTION
     )
-    conversation_history = _format_conversation_history(session_id)
+    conversation_history = _format_conversation_history(session_id, latest_classification="GENERAL_MEDICAL")
 
     prompt = GENERAL_MEDICAL_PROMPT_TEMPLATE.format(
         complexity_instruction=complexity_instruction,

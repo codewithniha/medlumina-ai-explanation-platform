@@ -175,6 +175,7 @@ class Service:
                 }[status]
                 findings.append({
                     "id": disease, "name": name_of(disease), "status": status, "reason": reason,
+                    "raw_logit": float(score["raw_logit"]),
                     "probability": score["positive_prob"] if calibrated else None,
                     "present_threshold": record["present"] if calibrated else None,
                     "possible_threshold": record["possible"] if calibrated else None,
@@ -350,7 +351,7 @@ async def private_api(request: Request, call_next):
         if workspace and path.startswith("/workspace/"):
             limit = 64 * 1024 * 1024
         else:
-            limit = MAX_IMAGE_BYTES if path == "/analyze" else 64 * 1024
+            limit = MAX_IMAGE_BYTES if path in {"/analyze", "/internal/visit-evidence"} else 64 * 1024
         length = request.headers.get("content-length", "")
         if not length.isascii() or not length.isdecimal() or len(length) > 9:
             return JSONResponse({"error": "A valid content length is required."}, status_code=411)

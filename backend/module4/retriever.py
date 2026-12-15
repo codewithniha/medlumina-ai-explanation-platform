@@ -335,13 +335,16 @@ def _static_kb_fallback_for_condition(condition: str, top_k: int = 2) -> list[st
     return subset.get("documents", [])[:top_k]
 
 
-def retrieve_kb_context(session_id: str, question: str, top_k_per_term: int = 2) -> list[str]:
+def retrieve_kb_context(
+    session_id: str, question: str, top_k_per_term: int = 2, *, session_chunks: list[str] | None = None,
+) -> list[str]:
     """
     PRIMARY source is now live: real PubMed abstracts for each condition
     actually present in the patient's own X-ray findings, and real FDA
     label data for each of their actual prescribed medicines -- pulled
     directly from session metadata, not from text-matching against a
-    fixed vocabulary.
+    fixed vocabulary. When supplied, the reranked visit evidence and
+    current question bound the lookup to relevant terms.
 
     FALLBACK: if a live PubMed call for a specific condition fails
     (network issue, rate limit, no results), that one condition falls
@@ -352,28 +355,35 @@ def retrieve_kb_context(session_id: str, question: str, top_k_per_term: int = 2)
     chunks for that medicine, which is fine since medicine info is
     supplementary, not primary.
     """
+    from os import getenv
+
+    local_kb_only = getenv("MEDLUMINA_FULL_RAG") == "1" and getenv("MEDLUMINA_APPROVED_PUBLIC_KB") != "1"
     conditions = _get_session_conditions(session_id)
     medicines = _get_session_medicines(session_id)
-    print(f"[KB-DEBUG] session_id={session_id!r} conditions={conditions!r} medicines={medicines!r}")
+    if session_chunks is not None:
+        relevant_text = "\n".join((question, *session_chunks)).casefold()
+        conditions = [
+            term for term in conditions
+            if term.casefold() in relevant_text and not term.startswith(
+                ("AI image summary", "AI-generated preliminary report", "Classifier visual evidence",
+                 "Phrase visual evidence", "Faithfulness check")
+            )
+        ]
+        medicines = [name for name in medicines if name.casefold() in relevant_text]
 
     kb_chunks = []
 
     for condition in conditions:
-        live_chunks = live_kb.pubmed_fetch(condition, max_results=top_k_per_term)
-        print(f"[KB-DEBUG] pubmed_fetch({condition!r}) returned {len(live_chunks)} chunk(s)")
+        live_chunks = [] if local_kb_only else live_kb.pubmed_fetch(condition, max_results=top_k_per_term)
         if live_chunks:
             kb_chunks.extend(live_chunks)
         else:
-            fallback_chunks = _static_kb_fallback_for_condition(condition, top_k_per_term)
-            print(f"[KB-DEBUG] static fallback for {condition!r} returned {len(fallback_chunks)} chunk(s)")
-            kb_chunks.extend(fallback_chunks)
+            kb_chunks.extend(_static_kb_fallback_for_condition(condition, top_k_per_term))
 
-    for medicine in medicines:
-        med_chunks = live_kb.openfda_fetch(medicine)
-        print(f"[KB-DEBUG] openfda_fetch({medicine!r}) returned {len(med_chunks)} chunk(s)")
-        kb_chunks.extend(med_chunks)
+    if not local_kb_only:
+        for medicine in medicines:
+            kb_chunks.extend(live_kb.openfda_fetch(medicine))
 
-    print(f"[KB-DEBUG] total kb_chunks returned: {len(kb_chunks)}")
     return kb_chunks
 
 
@@ -422,7 +432,13 @@ def get_patient_visit_history(patient_id: str, exclude_session_id: str | None = 
 
         report_result = collection.get(where={"source": "doctor_report"})
         finding_result = collection.get(where={"source": "xray_finding"})
-        chunks = report_result.get("documents", []) + finding_result.get("documents", [])
+        report_chunks = report_result.get("documents", [])
+        finding_chunks = finding_result.get("documents", [])
+        # The trained Post-hoc summary records reporting outcomes and the
+        # count outside calibrated scope. Avoid feeding every unsupported
+        # finding name into a comparison as if it were a clinical finding.
+        summaries = [chunk for chunk in finding_chunks if chunk.startswith("X-ray finding -- AI image summary:")]
+        chunks = report_chunks + (summaries or finding_chunks)
         if not chunks:
             continue
 
@@ -447,7 +463,7 @@ def retrieve(session_id: str, question: str) -> dict:
     matching FE-2 and the prompt rules in prompts.py.
     """
     session_chunks, confidence, insufficient_session_data = retrieve_session_context(session_id, question)
-    kb_chunks = retrieve_kb_context(session_id, question)
+    kb_chunks = retrieve_kb_context(session_id, question, session_chunks=session_chunks)
     return {
         "session_chunks": session_chunks,
         "kb_chunks": kb_chunks,

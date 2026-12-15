@@ -41,9 +41,11 @@ async function proxy(request: NextRequest, context: { params: Promise<{ path: st
     }
     if (body.byteLength > limit) return error('The request is too large.', 413)
   }
-  const timeout = AbortSignal.timeout(65_000)
+  const fullRag = process.env.MEDLUMINA_FULL_RAG === '1'
+  const workspace = fullRag ? 'http://127.0.0.1:8004/' : 'http://127.0.0.1:8091/workspace/'
+  const timeout = AbortSignal.timeout(fullRag && path === 'session/ask' ? 120_000 : 70_000)
   try {
-    const upstream = await fetch('http://127.0.0.1:8091/workspace/' + path + request.nextUrl.search, {
+    const upstream = await fetch(workspace + path + request.nextUrl.search, {
       method: request.method, headers, body, redirect: 'error', cache: 'no-store',
       signal: AbortSignal.any([request.signal, timeout]),
     })

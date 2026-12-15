@@ -44,6 +44,7 @@ def from_model(service, owner_id, case_id, xray, entered_report):
         "diseases_visualized": list(finding_details), "diseases_qualified_not_shown": [],
         "findings": finding_details, "model_findings": rows,
         "model_name": "Fine-tuned BioViL-T", "classifier_id": service.pipeline.classifier_id,
+        "model_summary": summary,
         "entered_report": entered_report, "module3_report": module3["report"],
     }
     text = "AI IMAGE SUMMARY\n" + summary + "\n\nSTRUCTURED AI REPORT\n" + module3["report"]["full_report"]

@@ -123,22 +123,27 @@ async def save_analysis(
     if len(analysis_json) > MAX_ANALYSIS_JSON_CHARS:
         raise HTTPException(status_code=413, detail="Analysis data is too large.")
     service = getattr(request.app.state, "live_service", None)
+    split_workspace = getattr(request.app.state, "full_rag", False)
     try:
         supplied = json.loads(analysis_json)
     except ValueError as error:
         raise HTTPException(422, "Invalid analysis data.") from error
     images = {"xray": await _read_capped(xray, "X-ray")}
-    if service is not None:
-        from fastapi.concurrency import run_in_threadpool
-        from backend.complete.storage import from_model
+    if service is not None or split_workspace:
         if not isinstance(supplied, dict):
             raise HTTPException(422, "Invalid analysis data.")
         case_id, report_text = supplied.get("case_id"), supplied.get("report_text", "")
         if not isinstance(case_id, str) or len(case_id) != 32 or not isinstance(report_text, str) or len(report_text) > 12000:
             raise HTTPException(422, "Provide the current model case and a report under 12,000 characters.")
-        structured, text, images = await run_in_threadpool(
-            from_model, service, user["user_id"], case_id, images["xray"], report_text,
-        )
+        if split_workspace:
+            from backend.complete.workspace_model import fetch_evidence
+            structured, text, images = await fetch_evidence(request, case_id, images["xray"], report_text)
+        else:
+            from fastapi.concurrency import run_in_threadpool
+            from backend.complete.storage import from_model
+            structured, text, images = await run_in_threadpool(
+                from_model, service, user["user_id"], case_id, images["xray"], report_text,
+            )
     else:
         try:
             analysis = AnalysisIn.model_validate(supplied)
@@ -156,7 +161,7 @@ async def save_analysis(
     except visit_store.AlreadySaved:
         raise HTTPException(status_code=409, detail="This visit already has a saved analysis.")
     result = {"session_id": session_id, "version_no": version_no, "dicom_retained": None, "dicom_message": None}
-    if service is not None:
+    if service is not None or split_workspace:
         from rag_reindex import reindex_final_version
         reindex_final_version(db, session_id)
         db.commit()
@@ -186,12 +191,16 @@ def get_visit(session_id: str, request: Request, user: dict = Depends(require_en
             ORDER BY CAST(SUBSTR(chunk_id, 9) AS INTEGER)""", (session_id,)).fetchall()
         view["medicines"] = [r["document"] for r in entered if r["source"] == "medicine"]
         view["symptoms"] = next((r["document"] for r in entered if r["source"] == "symptoms"), "")
+    elif getattr(request.app.state, "full_rag", False):
+        from session_indexer import entered_visit_context
+        view.update(entered_visit_context(session_id))
     return view
 
 
 @router.get("/visits/{session_id}/files/{kind}")
 def get_visit_file(session_id: str, kind: str, request: Request, user: dict = Depends(require_end_user), db=Depends(get_db)):
-    if getattr(request.app.state, "live_service", None) is not None and not session_is_owned(db, user, session_id):
+    review_enabled = getattr(request.app.state, "live_service", None) is not None or getattr(request.app.state, "full_rag", False)
+    if review_enabled and not session_is_owned(db, user, session_id):
         from review_access import session_can_review
         if not visit_store.valid_session_id(session_id) or not session_can_review(db, user, session_id):
             raise HTTPException(404, "Visit not found.")

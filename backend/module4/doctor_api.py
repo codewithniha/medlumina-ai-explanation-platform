@@ -33,7 +33,7 @@ router = APIRouter(prefix="/doctor", tags=["doctor"])
 
 
 def _can_review(request, db, user, session_id):
-    if getattr(request.app.state, "live_service", None) is not None:
+    if getattr(request.app.state, "live_service", None) is not None or getattr(request.app.state, "full_rag", False):
         from review_access import session_can_review
         return session_can_review(db, user, session_id)
     return session_is_owned(db, user, session_id)

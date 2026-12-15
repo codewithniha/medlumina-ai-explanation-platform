@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input'
 import { PageHeader } from './page-header'
 import { useApp } from '@/lib/app-context'
 import { useToast } from '@/components/ui/toast'
-import { askQuestion, askVisitQuestion, getSessionHistory, updateExplanationLevel } from '@/lib/api-client'
+import { askQuestion, askVisitQuestion, checkWorkspaceHealth, getSessionHistory, updateExplanationLevel } from '@/lib/api-client'
 import { mockReport } from '@/lib/mock-data'
 import { cn } from '@/lib/utils'
 
@@ -21,6 +21,8 @@ type Turn = {
   version?: number | null
 }
 
+const fullRag = process.env.NEXT_PUBLIC_MEDLUMINA_FULL_RAG === '1'
+
 export function QAScreen() {
   const { session, stepEyebrow, navigate } = useApp()
   const { toast } = useToast()
@@ -28,6 +30,7 @@ export function QAScreen() {
   const [detailed, setDetailed] = useState(false)
   const [turns, setTurns] = useState<Turn[]>([])
   const [pending, setPending] = useState(false)
+  const [providerStatus, setProviderStatus] = useState<string | null>(null)
   const request = useRef<AbortController | null>(null)
   const bottom = useRef<HTMLDivElement>(null)
   const result = session.analysisResult
@@ -40,6 +43,20 @@ export function QAScreen() {
     session.savedReport ? ['Show the current report', 'Compare my previous visits'] : ['Can you explain my medicines?']
 
   useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => {
+    if (!fullRag || session.sample) return
+    let active = true
+    void checkWorkspaceHealth().then(health => {
+      if (!active) return
+      if (health.status !== 'ok') setProviderStatus('The account workspace is unavailable.')
+      else if (!health.hosted_processing_approved) {
+        setProviderStatus('Hosted Q&A is paused. Uploads, reports and records are processed privately on the cluster.')
+      } else if (!health.medgemma_reachable) {
+        setProviderStatus('The authorized MedGemma endpoint is unavailable.')
+      } else setProviderStatus(null)
+    })
+    return () => { active = false }
+  }, [session.sample, session.sessionId])
   useEffect(() => {
     let active = true
     if (session.sessionId) {
@@ -86,10 +103,12 @@ export function QAScreen() {
         evidence = response.retrieved_session_chunks
         version = response.report_version
         comparison = response.classification === 'TREND_COMPARISON'
-      } else {
+      } else if (!fullRag) {
         answer = (await askQuestion({
           case_id: result?.case_id, question, report: session.reportText, medicines: session.medicines, detailed,
         }, controller.signal)).answer
+      } else {
+        throw new Error('Open or save a visit before asking a question.')
       }
       if (!controller.signal.aborted) setTurns(previous => [...previous.slice(0, -1), { question, answer, comparison, evidence, version }])
     } catch (error) {
@@ -114,17 +133,18 @@ export function QAScreen() {
             <div className="mb-4 flex items-center gap-2 text-sm font-semibold">
               <Activity className="size-4 text-primary" /> MedLumina
             </div>
+            {providerStatus && <p role="status" className="mb-4 rounded-xl bg-muted/60 p-3 text-sm">{providerStatus}</p>}
             <div className="max-h-[55vh] min-h-56 space-y-4 overflow-auto" aria-live="polite">
               {!turns.length && <p className="rounded-xl bg-muted/60 p-4 text-sm">
                 {result ? 'Ask what the X-ray shows, ask about a finding, or ask what a medical term means.' : 'Choose a suggested question to get started.'}
               </p>}
               {turns.map((turn, index) => (
                 <div key={index} className="space-y-2">
-                  <p className="ml-auto w-fit max-w-[85%] break-words rounded-xl bg-primary/15 px-4 py-3 text-sm">{turn.question}</p>
+                  <p dir="auto" className="ml-auto w-fit max-w-[85%] break-words rounded-xl bg-primary/15 px-4 py-3 text-sm">{turn.question}</p>
                   {turn.comparison && <span className="text-xs text-muted-foreground">Visit comparison</span>}
                   {(turn.answer || turn.error) && (
                     <p className={cn('max-w-[90%] whitespace-pre-wrap break-words rounded-xl bg-muted/60 px-4 py-3 text-sm',
-                      turn.error && 'text-destructive')} role={turn.error ? 'alert' : undefined}>{turn.answer ?? turn.error}</p>
+                      turn.error && 'text-destructive')} dir="auto" role={turn.error ? 'alert' : undefined}>{turn.answer ?? turn.error}</p>
                   )}
                   {turn.evidence && turn.evidence.length > 0 && (
                     <details className="max-w-[90%] rounded-xl border border-border/60 px-4 py-2 text-sm">
@@ -168,7 +188,7 @@ export function QAScreen() {
               <CardContent className="p-5">
                 <label className="flex items-center gap-2 text-sm">
                   <input type="checkbox" checked={detailed} onChange={(event) => setDetailed(event.target.checked)} />
-                  Include more report excerpts
+                  {fullRag ? 'Use detailed answers' : 'Include more report excerpts'}
                 </label>
               </CardContent>
             </Card>

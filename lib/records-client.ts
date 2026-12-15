@@ -8,6 +8,7 @@ export type StartSessionPayload = {
   explanation_level?: 'simple' | 'detailed'
   patient_code?: string
   patient_name?: string
+  pending_analysis?: boolean
 }
 
 export type StartSessionResult = {
@@ -173,6 +174,7 @@ export type HealthResult = {
   status: string
   medgemma_configured: boolean
   medgemma_reachable: boolean
+  hosted_processing_approved?: boolean | null
 }
 
 // Real check, not a display fake -- see module4_api.py's /health for why

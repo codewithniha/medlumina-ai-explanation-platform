@@ -19,13 +19,16 @@ TOKEN = os.environ["MEDLUMINA_PRIVATE_TOKEN"]
 
 
 class Client:
-    def __init__(self):
-        self.http = httpx.Client(base_url=BASE, timeout=70)
+    def __init__(self, base=BASE, origin=None):
+        self.http = httpx.Client(base_url=base, timeout=85, trust_env=False)
+        self.origin = origin
         self.csrf = None
         self.cookie = None
 
     def call(self, method, path, status=200, **kwargs):
         headers = {"Authorization": "Bearer " + TOKEN, **kwargs.pop("headers", {})}
+        if self.origin:
+            headers["Origin"] = self.origin
         if self.cookie:
             headers["Cookie"] = "ml_session=" + self.cookie
         if self.csrf and method == "POST":
@@ -405,5 +408,113 @@ def run():
     print("Doctor report review, DICOM retention/download/de-identification/windowing, circle edits, version conflict, re-index and logout passed.")
 
 
+def run_full_rag():
+    import json
+    from admin_ops import approve_doctor
+    from session_indexer import get_session_collection
+
+    origin = "http://127.0.0.1:3004"
+    base = origin + os.environ["NEXT_PUBLIC_MEDLUMINA_PREVIEW_PATH"] + "/api"
+    patient, doctor = (Client(base, origin) for _ in range(2))
+    suffix = secrets.token_hex(5)
+    patient.register({"email": f"patient-{suffix}@study.example", "password": secrets.token_urlsafe(24)})
+    doctor_login = identity("doctor", suffix)
+    with closing(auth_core.open_db()) as db:
+        admin = auth_core.create_admin_user(db, **identity("admin", suffix), full_name="Synthetic operator")
+        clinician = auth_core.create_doctor_user(db, **doctor_login, full_name="Synthetic reviewer",
+                                                father_name="", pmdc_number=f"DEMO-{suffix}")
+        approve_doctor(db, admin, clinician["user_id"], auth_core.utcnow().date() + timedelta(days=1))
+    doctor.auth("login", doctor_login)
+
+    assert patient.call("GET", "/health").json()["device"] == "cuda"
+    dicom_data = dicom(image())
+    conversion = patient.call("POST", "/workspace/dicom/convert",
+                              files={"file": ("synthetic.dcm", dicom_data, "application/dicom")}).json()
+    pixels = base64.b64decode(conversion["image_base64"])
+    output = analyze(patient, pixels)
+    assert all(np.isfinite(row["raw_logit"]) for row in output["findings"])
+    for method in ("classifier", "phrase"):
+        explanation = patient.call("POST", "/explain", json={
+            "case_id": output["case_id"], "finding": "cardiomegaly", "method": method,
+            "verify": method == "classifier",
+        }).json()
+        assert explanation["overlay"].startswith("data:image/png;base64,")
+        if method == "classifier":
+            assert np.isfinite(explanation["verification"]["targeted_logit_drop"])
+    pending = patient.call("POST", "/workspace/session/start", json={
+        "pending_analysis": True, "prescribed_medicines": ["Synthetic entry only"],
+        "symptoms": "Synthetic software test.",
+    }).json()
+    sid = pending["session_id"]
+    save_url = f"/workspace/visits/{sid}/analysis"
+    form = {"analysis_json": json.dumps({"case_id": output["case_id"], "report_text": "Synthetic supplied note."}),
+            "dicom_token": conversion["dicom_token"]}
+    patient.call("POST", save_url, 422, data=form,
+                 files={"xray": ("wrong.png", png(image()), "image/png")})
+    saved = patient.call("POST", save_url, 201, data=form,
+                         files={"xray": ("synthetic.png", pixels, "image/png")}).json()
+    assert saved["dicom_retained"]
+    visit = f"/workspace/visits/{sid}"
+    initial = patient.call("GET", visit).json()
+    assert initial["report"]["source"] == "ai" and len(initial["report"]["structured"]["model_findings"]) == 13
+    assert initial["medicines"] == ["Synthetic entry only"] and initial["symptoms"] == "Synthetic software test."
+    assert patient.call("GET", visit + "/dicom/original").content == dicom_data
+    assert b"TEST-ONLY" not in patient.call("GET", visit + "/dicom/deidentified").content
+    initial_index = get_session_collection(sid).get()
+    assert any("Preliminary AI report" in text for text in initial_index["documents"])
+    assert any("Synthetic supplied note" in text for text in initial_index["documents"])
+    print("PASS CUDA evidence, image binding, DICOM retention and de-identification, and original Chroma indexing.")
+
+    review = f"/workspace/doctor/visits/{sid}"
+    doctor.call("GET", review, 404)
+    share = visit + "/review-access"
+    grant = {"doctor_code": clinician["display_id"], "allow": True}
+    patient.call("POST", share, json=grant)
+    detail = doctor.call("GET", review).json()
+    assert detail["shared"] and detail["dicom"] is None
+    doctor.call("GET", visit + "/dicom/original", 404)
+    edited = doctor.call("POST", review + "/edit/findings", json={
+        "base_version_no": 1,
+        "decisions": {name: "confirm" for name in detail["report"]["structured"]["findings"]},
+        "note": "Synthetic review marker violet lantern.",
+    }).json()
+    assert edited["index_ok"] and edited["report"]["version_no"] == 2
+    approved = doctor.call("POST", review + "/edit/findings", json={
+        "base_version_no": 2, "approve": True,
+        "decisions": {name: "confirm" for name in edited["report"]["structured"]["findings"]},
+    }).json()
+    assert approved["index_ok"] and approved["report"]["structured"]["review_approved"]
+    current = patient.call("GET", visit).json()["report"]
+    assert current["version_no"] == 3 and current["source"] == "doctor_edit"
+    indexed = get_session_collection(sid).get(where={"source": {"$in": ["doctor_report", "xray_finding"]}})
+    assert indexed["ids"] and all(meta["version_no"] == 3 for meta in indexed["metadatas"])
+    assert any("violet lantern" in text for text in indexed["documents"])
+    assert any("Doctor-approved report" in text for text in indexed["documents"])
+    assert not any("Preliminary AI report" in text for text in indexed["documents"])
+    from session_store import ReportVersionChanged, get_recent_turns, log_turn
+    try:
+        log_turn(sid, "Outdated synthetic question", "SESSION_GROUNDED", "Outdated answer", report_version=1)
+    except ReportVersionChanged:
+        assert not get_recent_turns(sid)
+    else:
+        raise AssertionError("A superseded answer was written to chat history.")
+    patient.call("POST", share, json={**grant, "allow": False})
+    doctor.call("GET", review, 404)
+    print("PASS patient consent, separate doctor editing and approval, patient readback, and corrected Chroma evidence.")
+
+    for name, data, media, marker in (
+        ("scan.png", scanned_report("PNG"), "image/png", "violet lantern"),
+        ("report.pdf", pdf(), "application/pdf", "review marker"),
+    ):
+        transcript = patient.call("POST", "/workspace/report/transcribe",
+                                  files={"image": (name, data, media)}).json()
+        assert marker in transcript["extracted_text"].lower()
+    rejected = patient.call("POST", "/workspace/session/ask", 503, json={
+        "session_id": sid, "question": "Explain the changing evidence in this demonstration record.",
+    })
+    assert "authenticated" in rejected.json()["detail"]
+    print("PASS local scanned-image and PDF transcription, and protected free-text Q&A.")
+
+
 if __name__ == "__main__":
-    run()
+    run_full_rag() if os.getenv("MEDLUMINA_FULL_RAG") == "1" else run()

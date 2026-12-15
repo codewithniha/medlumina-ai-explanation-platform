@@ -1,5 +1,22 @@
 # medlumina-ai-explanation-platform
 
+## Full Post-hoc and original Module 4 integration
+
+The private [full account workspace](https://midl.comsats.edu.pk/student03/proxy/3004/) uses the existing MedLumina UI. It accepts normal account registration, uploads, and typed questions. The model process on loopback port 8092 loads the original trained checkpoint and calibration. The original Module 4 process on loopback port 8004 uses its own private SQLite records, Chroma index, and encryption key. It indexes evidence from the authenticated model case and updates the index after verified doctor corrections. The storage under `.runtime/` is separate from the stable workspace and the fixed-fixture preview.
+
+Build and run from this checkout with the existing Node, model, and Module 4 environments:
+
+```bash
+bash backend/complete/start-full-rag.sh build
+bash backend/complete/start-full-rag.sh workspace
+bash backend/complete/start-full-rag.sh model
+bash backend/complete/start-full-rag.sh frontend
+```
+
+Run the final three commands in separate terminals. Use the institution's existing workspace authentication to access port 3004. `bash backend/complete/start-full-rag.sh test` runs the local synthetic API regression, including CUDA inference, protected DICOM persistence, scanned/PDF transcription, review approval, and corrected Chroma evidence.
+
+Uploads, analysis, local OCR, reports, and records stay on the cluster. The full workspace activates hosted Gemini and MedGemma only when the operator sets `MEDLUMINA_APPROVED_HOSTED_PROCESSING=1`, provides a Gemini key approved for this use, and configures `MEDGEMMA_API_URL` and `MEDGEMMA_API_TOKEN` for an approved HTTPS endpoint that enforces bearer authentication. Startup uses a non-sensitive prompt to verify that the endpoint rejects unauthenticated generation and accepts authenticated generation. Without these conditions, the UI reports that hosted Q&A is paused. External PubMed/OpenFDA requests require separate approval through `MEDLUMINA_APPROVED_PUBLIC_KB`. The existing synthetic preview on port 3003 can continue to use the approved demonstration configuration.
+
 This is a [Next.js](https://nextjs.org) project bootstrapped with [v0](https://v0.app).
 
 ## Built with v0

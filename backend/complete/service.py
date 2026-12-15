@@ -1,47 +1,70 @@
 """Isolated application combining the live model and the existing account/visit API."""
 from contextlib import asynccontextmanager, closing
+import base64
 import os
 import secrets
 
-from fastapi import Request
+from fastapi import HTTPException, Query, Request
+from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 
 from backend.live import service as live
-from accounts_schema import init_accounts_schema
 import auth_core
-from dicom_store import init_dicom_schema
-from module4_api import app as workspace, ensure_kb_indexed
-from private_rag import local_answer_service
-from review_access import init_review_grants, router as review_router
 
 app = live.app
-app.state.complete_workspace = True
-if os.getenv("MEDLUMINA_LOCAL_QA") != "1":
-    raise RuntimeError("The isolated demo requires local QA. Approve a separate service before enabling external providers.")
 for variable in ("SESSION_DB_PATH", "PRIVATE_STORE_DIR", "MEDLUMINA_DATA_KEY"):
     if not os.getenv(variable):
         raise RuntimeError(f"Set an isolated {variable} before startup.")
 
-original_lifespan = app.router.lifespan_context
+if os.getenv("MEDLUMINA_FULL_RAG") == "1":
+    from backend.complete.storage import from_model
 
+    @app.post("/internal/visit-evidence")
+    async def visit_evidence(request: Request, case_id: str = Query(pattern="^[A-Za-z0-9_-]{32}$")):
+        if request.headers.get("content-type") != "application/octet-stream":
+            raise HTTPException(415, "Expected the image used for the current analysis.")
+        xray = await request.body()
+        if not xray or len(xray) > live.MAX_IMAGE_BYTES:
+            raise HTTPException(413, "The analysis image is missing or too large.")
+        structured, text, images = await run_in_threadpool(
+            from_model, request.app.state.service, request.state.model_owner, case_id, xray, "",
+        )
+        return {
+            "structured": structured,
+            "text": text,
+            "images": {
+                kind: base64.b64encode(image).decode("ascii")
+                for kind, image in images.items() if kind != "xray"
+            },
+        }
+else:
+    if os.getenv("MEDLUMINA_LOCAL_QA") != "1":
+        raise RuntimeError("The combined local application requires its existing local QA configuration.")
+    from accounts_schema import init_accounts_schema
+    from dicom_store import init_dicom_schema
+    from module4_api import app as workspace, ensure_kb_indexed
+    from private_rag import local_answer_service
+    from review_access import init_review_grants, router as review_router
 
-@asynccontextmanager
-async def lifespan(application):
-    init_accounts_schema()
-    init_dicom_schema()
-    init_review_grants()
-    ensure_kb_indexed()
-    with local_answer_service():
-        async with original_lifespan(application):
-            workspace.state.live_service = application.state.service
-            yield
+    app.state.complete_workspace = True
+    original_lifespan = app.router.lifespan_context
 
+    @asynccontextmanager
+    async def lifespan(application):
+        init_accounts_schema()
+        init_dicom_schema()
+        init_review_grants()
+        ensure_kb_indexed()
+        with local_answer_service():
+            async with original_lifespan(application):
+                workspace.state.live_service = application.state.service
+                yield
 
-app.router.lifespan_context = lifespan
-workspace.docs_url = None
-workspace.openapi_url = None
-workspace.include_router(review_router)
-app.mount("/workspace", workspace)
+    app.router.lifespan_context = lifespan
+    workspace.docs_url = None
+    workspace.openapi_url = None
+    workspace.include_router(review_router)
+    app.mount("/workspace", workspace)
 
 
 @app.middleware("http")

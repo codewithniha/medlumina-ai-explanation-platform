@@ -37,7 +37,7 @@ function connection(host: string) {
   const address = process.env.MEDLUMINA_API_URL
   if (!address) {
     if (process.env.VERCEL || !LOOPBACK.test(host)) return null
-    const port = process.env.MEDLUMINA_COMBINED === '1' ? 8091 : 8090
+    const port = process.env.MEDLUMINA_FULL_RAG === '1' ? 8092 : process.env.MEDLUMINA_COMBINED === '1' ? 8091 : 8090
     return { address: 'http://127.0.0.1:' + port, token, demoCode: null, maxImageBytes: MAX_IMAGE_BYTES }
   }
 
@@ -135,6 +135,9 @@ function validateJson(operation: string, data: Record<string, unknown>) {
 
 async function proxy(request: NextRequest, { params }: { params: Promise<{ operation: string }> }) {
   const { operation } = await params
+  if (process.env.MEDLUMINA_FULL_RAG === '1' && operation === 'ask') {
+    return reply({ error: 'Ask questions through the saved visit.' }, 404)
+  }
   const post = request.method === 'POST'
   if (!(post ? WRITE : READ).has(operation)) return reply({ error: 'Unknown operation.' }, 404)
 
